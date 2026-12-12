@@ -1,0 +1,7 @@
+name = "sidinsearch"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "dist"
+
+[vars]
+TARGET_HOST = "remote.sid0x.me"
+COOKIE_NAME = "__Host-cf_edge_ctx"

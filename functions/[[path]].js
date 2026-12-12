@@ -1,0 +1,209 @@
+// Edge gateway: static cover site + signed-cookie gate + path-rewriting passthrough.
+// Runs as a Cloudflare Pages Function (catch-all). Never logged to the browser.
+
+const DEFAULTS = {
+  target: 'remote.sid0x.me',
+  cookie: '__Host-cf_edge_ctx',
+  ttl: 43200,
+};
+
+const enc = new TextEncoder();
+
+const cfg = (env) => ({
+  target: env.TARGET_HOST || DEFAULTS.target,
+  gate: env.GATE_SECRET || '',
+  key: env.HMAC_SECRET || '',
+  shield: env.ORIGIN_SHIELD_KEY || '',
+  cookie: env.COOKIE_NAME || DEFAULTS.cookie,
+});
+
+const toHex = (buf) =>
+  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function digest(str) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', enc.encode(str)));
+}
+
+async function hmac(msg, key) {
+  const k = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(key),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  return toHex(await crypto.subtle.sign('HMAC', k, enc.encode(msg)));
+}
+
+// Length-independent compare: both sides are hashed to 32 bytes first.
+async function sameText(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !b) return false;
+  const [x, y] = await Promise.all([digest(a), digest(b)]);
+  let d = 0;
+  for (let i = 0; i < x.length; i++) d |= x[i] ^ y[i];
+  return d === 0;
+}
+
+function sameHex(a, b) {
+  if (a.length !== b.length || a.length === 0) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
+function readCookie(request, name) {
+  const raw = request.headers.get('cookie') || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() === name) return part.slice(i + 1).trim();
+  }
+  return '';
+}
+
+async function tokenValid(token, key) {
+  if (!token || !key) return false;
+  const dot = token.indexOf('.');
+  if (dot < 1) return false;
+  const exp = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  if (!/^\d{1,12}$/.test(exp)) return false;
+  if (Number(exp) * 1000 < Date.now()) return false;
+  return sameHex(sig, await hmac(exp, key));
+}
+
+const authed = async (request, c) => tokenValid(readCookie(request, c.cookie), c.key);
+
+async function gate(request, c) {
+  let payload = '';
+  try {
+    const body = await request.json();
+    if (body && typeof body.payload === 'string') payload = body.payload;
+  } catch {
+    return new Response(null, { status: 204 });
+  }
+  if (!(await sameText(payload, c.gate))) return new Response(null, { status: 204 });
+
+  const exp = Math.floor(Date.now() / 1000) + DEFAULTS.ttl;
+  const token = `${exp}.${await hmac(String(exp), c.key)}`;
+  return new Response(null, {
+    status: 200,
+    headers: {
+      'set-cookie': `${c.cookie}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${DEFAULTS.ttl}`,
+      'cache-control': 'no-store',
+    },
+  });
+}
+
+// Anything unauthenticated looks like the static cover site.
+async function cover(context) {
+  const res = await context.next();
+  if (res.status !== 404) return res;
+  try {
+    const index = await context.env.ASSETS.fetch(
+      new Request(new URL('/', context.request.url), context.request)
+    );
+    return new Response(await index.text(), {
+      status: 200,
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+    });
+  } catch {
+    return new Response('', { status: 200, headers: { 'content-type': 'text/html' } });
+  }
+}
+
+function fixUrl(value, c, host) {
+  const bare = c.target.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const origin = c.target.includes('://') ? c.target.replace(/\/$/, '') : `https://${bare}`;
+  return value
+    .replaceAll(`${origin}/guacamole`, `https://${host}/workspace`)
+    .replaceAll(`https://${bare}/guacamole`, `https://${host}/workspace`)
+    .replaceAll(`http://${bare}/guacamole`, `https://${host}/workspace`)
+    .replace(/^\/guacamole(\/|$)/, '/workspace$1');
+}
+
+function fixCookie(value) {
+  return String(value)
+    .replace(/;\s*domain=[^;]*/gi, '')
+    .replace(/;\s*path=\/guacamole\/?/gi, '; Path=/workspace');
+}
+
+async function passthrough(context, c) {
+  const { request } = context;
+  const url = new URL(request.url);
+  const origin = c.target.includes('://') ? c.target : `https://${c.target}`;
+  const target = new URL(origin);
+  target.pathname = url.pathname.replace(/^\/workspace/, '/guacamole') || '/guacamole';
+  target.search = url.search;
+
+  const headers = new Headers(request.headers);
+  const rest = (request.headers.get('cookie') || '')
+    .split(';')
+    .map((s) => s.trim())
+    .filter((s) => s && !s.startsWith(`${c.cookie}=`))
+    .join('; ');
+  if (rest) headers.set('cookie', rest);
+  else headers.delete('cookie');
+
+  headers.set('x-edge-shield', c.shield);
+  headers.set('x-forwarded-host', url.host);
+  headers.set('x-forwarded-proto', 'https');
+  const ip = request.headers.get('cf-connecting-ip');
+  if (ip) headers.set('x-forwarded-for', ip);
+
+  const bodyless = request.method === 'GET' || request.method === 'HEAD';
+  const upstream = await fetch(target.toString(), {
+    method: request.method,
+    headers,
+    body: bodyless ? undefined : request.body,
+    redirect: 'manual',
+  });
+
+  if (upstream.webSocket) {
+    return new Response(null, { status: 101, webSocket: upstream.webSocket });
+  }
+
+  const out = new Headers(upstream.headers);
+  const loc = out.get('location');
+  if (loc) out.set('location', fixUrl(loc, c, url.host));
+
+  const cookies = out.getSetCookie ? out.getSetCookie() : [];
+  if (cookies.length) {
+    out.delete('set-cookie');
+    for (const v of cookies) out.append('set-cookie', fixCookie(v));
+  }
+
+  const type = out.get('content-type') || '';
+  if (type.includes('text/html')) {
+    out.delete('content-encoding');
+    out.delete('content-length');
+    const html = (await upstream.text()).replaceAll('/guacamole', '/workspace');
+    return new Response(html, { status: upstream.status, headers: out });
+  }
+
+  if ([101, 204, 205, 304].includes(upstream.status)) {
+    return new Response(null, { status: upstream.status, headers: out });
+  }
+  return new Response(upstream.body, { status: upstream.status, headers: out });
+}
+
+export async function onRequest(context) {
+  const { request } = context;
+  const c = cfg(context.env);
+  const url = new URL(request.url);
+  const path = url.pathname;
+
+  if (path === '/api/v1/metrics' && request.method === 'POST') return gate(request, c);
+
+  if (path === '/workspace' || path.startsWith('/workspace/')) {
+    if (await authed(request, c)) {
+      if (path === '/workspace') {
+        return Response.redirect(`${url.origin}/workspace/${url.search}`, 302);
+      }
+      return passthrough(context, c);
+    }
+    return cover(context);
+  }
+
+  return cover(context);
+}

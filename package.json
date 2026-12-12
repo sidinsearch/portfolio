@@ -1,0 +1,9 @@
+{
+  "name": "sidinsearch-site",
+  "private": true,
+  "scripts": {
+    "build": "rm -rf dist && mkdir -p dist && cp index.html favicon.ico dist/",
+    "dev": "npm run build && wrangler pages dev dist",
+    "deploy": "npm run build && wrangler pages deploy dist --project-name=sidinsearch"
+  }
+}
