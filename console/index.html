@@ -141,6 +141,7 @@
         </div>
         <p class="note">Scan the code, then enter the six digits the app shows. Nothing switches on until that code matches.</p>
       </div>
+      <div class="ok" id="totp-msg"></div>
     </div>
 
     <div class="panel">
@@ -154,6 +155,7 @@
         <ol id="codes-list"></ol>
         <p class="note">Keep these off the machine you sign in from. They only exist while the authenticator is on.</p>
       </div>
+      <div class="ok" id="bc-msg"></div>
     </div>
   </div>
 
@@ -315,8 +317,8 @@
     const r = await call('totp', { ...v, next: 'setup' });
     btn.disabled = false;
     if (r.status !== 200) {
-      $('pw-msg').textContent = 'Setup refused — wrong password or code.';
-      $('pw-msg').style.color = '#e05252';
+      $('totp-msg').textContent = 'Setup refused — wrong password or code.';
+      $('totp-msg').style.color = '#e05252';
       return;
     }
     const d = await r.json();
@@ -341,8 +343,8 @@
     });
     e.currentTarget.disabled = false;
     if (r.status !== 200) {
-      $('pw-msg').textContent = 'That code did not match. Try the next one.';
-      $('pw-msg').style.color = '#e05252';
+      $('totp-msg').textContent = 'That code did not match. Try the next one.';
+      $('totp-msg').style.color = '#e05252';
       return;
     }
     enrollCreds = null;
@@ -351,8 +353,8 @@
     $('qr').classList.remove('on');
     const d = await r.json();
     showCodes(d.backup);
-    $('pw-msg').textContent = 'Authenticator is on. Save the recovery codes.';
-    $('pw-msg').style.color = '#5fd07a';
+    $('totp-msg').textContent = 'Authenticator is on. Save the recovery codes.';
+    $('totp-msg').style.color = '#5fd07a';
   });
 
   $('totp-off').addEventListener('click', async () => {
@@ -360,15 +362,15 @@
     if (!v) return;
     const r = await call('totp', { ...v, next: 'disable' });
     if (r.status !== 200) {
-      $('pw-msg').textContent = 'Refused — wrong password or code.';
-      $('pw-msg').style.color = '#e05252';
+      $('totp-msg').textContent = 'Refused — wrong password or code.';
+      $('totp-msg').style.color = '#e05252';
       return;
     }
     state.totp = false;
     paint();
     $('qr').classList.remove('on');
-    $('pw-msg').textContent = 'Authenticator is off. Password only.';
-    $('pw-msg').style.color = '#5fd07a';
+    $('totp-msg').textContent = 'Authenticator is off. Password only.';
+    $('totp-msg').style.color = '#5fd07a';
   });
 
   // --- recovery codes --------------------------------------------------------
@@ -389,8 +391,8 @@
     if (!v) return;
     const r = await call('codes', v);
     if (r.status !== 200) {
-      $('pw-msg').textContent = 'Rejected — wrong password or code.';
-      $('pw-msg').style.color = '#e05252';
+      $('bc-msg').textContent = 'Rejected — wrong password or code.';
+      $('bc-msg').style.color = '#e05252';
       return;
     }
     showCodes((await r.json()).backup);
