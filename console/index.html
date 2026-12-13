@@ -246,6 +246,7 @@
       if (next.length < 10) return (askErr.textContent = 'new password needs 10+ characters');
       if (next !== next2) return (askErr.textContent = 'passwords do not match');
     }
+    if (!resolveAsk) return;
     resolveAsk({ password: pass, payload: code, next });
     resolveAsk = null;
   });
