@@ -304,8 +304,9 @@
     const v = await prompt({ title: 'CHANGE PASSWORD', extra: 'password' });
     if (!v) return;
     const r = await call('password', v);
-    $('pw-msg').textContent = r.status === 200 ? 'Password changed.' : 'Rejected — check the current password.';
-    $('pw-msg').style.color = r.status === 200 ? '#5fd07a' : '#e05252';
+    if (r.status !== 200) return alert('Rejected — check the current password.');
+    $('pw-msg').textContent = 'Password changed.';
+    $('pw-msg').style.color = '#5fd07a';
   });
 
   // --- authenticator: enroll, confirm, disable -------------------------------
@@ -317,8 +318,7 @@
     const r = await call('totp', { ...v, next: 'setup' });
     btn.disabled = false;
     if (r.status !== 200) {
-      $('totp-msg').textContent = 'Setup refused — wrong password or code.';
-      $('totp-msg').style.color = '#e05252';
+      return alert('Setup refused — wrong password or code.');
       return;
     }
     const d = await r.json();
@@ -343,8 +343,7 @@
     });
     e.currentTarget.disabled = false;
     if (r.status !== 200) {
-      $('totp-msg').textContent = 'That code did not match. Try the next one.';
-      $('totp-msg').style.color = '#e05252';
+      return alert('That code did not match. Try the next one.');
       return;
     }
     enrollCreds = null;
@@ -362,8 +361,7 @@
     if (!v) return;
     const r = await call('totp', { ...v, next: 'disable' });
     if (r.status !== 200) {
-      $('totp-msg').textContent = 'Refused — wrong password or code.';
-      $('totp-msg').style.color = '#e05252';
+      return alert('Refused — wrong password or code.');
       return;
     }
     state.totp = false;
@@ -391,8 +389,7 @@
     if (!v) return;
     const r = await call('codes', v);
     if (r.status !== 200) {
-      $('bc-msg').textContent = 'Rejected — wrong password or code.';
-      $('bc-msg').style.color = '#e05252';
+      return alert('Rejected — wrong password or code.');
       return;
     }
     showCodes((await r.json()).backup);
