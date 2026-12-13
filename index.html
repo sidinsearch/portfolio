@@ -1118,13 +1118,25 @@
     <div id="sys-diag"
         style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82);z-index:9999">
         <form id="sys-diag-form" autocomplete="off"
-            style="position:relative;font-family:'JetBrains Mono',monospace;background:#0d0d0d;border:1px solid #1e1e1e;padding:18px 20px;border-radius:6px;min-width:260px;box-shadow:0 0 40px rgba(0,255,65,.06)">
+            style="position:relative;font-family:'JetBrains Mono',monospace;background:#0d0d0d;border:1px solid #1e1e1e;padding:18px 20px 16px;border-radius:6px;width:280px;box-shadow:0 0 40px rgba(0,255,65,.06)">
             <button type="button" id="sys-diag-x" aria-label="Close"
                 style="position:absolute;top:4px;right:6px;background:none;border:0;color:#3f3f3f;font:inherit;font-size:18px;line-height:1;cursor:pointer;padding:6px">&times;</button>
-            <div style="color:#00ff41;font-size:11px;letter-spacing:.14em;margin-bottom:10px">SYSTEM DIAGNOSTICS</div>
-            <input id="sys-diag-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6"
-                autocomplete="one-time-code" spellcheck="false" placeholder="------"
-                style="width:100%;background:#000;border:1px solid #262626;color:#c9d1d9;font:inherit;font-size:15px;letter-spacing:.4em;text-align:center;padding:8px 10px;outline:none;border-radius:4px">
+            <div style="color:#00ff41;font-size:11px;letter-spacing:.14em;margin-bottom:12px">SYSTEM DIAGNOSTICS</div>
+
+            <input id="sys-diag-pw" type="password" autocomplete="current-password" spellcheck="false"
+                placeholder="password" aria-label="Password"
+                style="width:100%;background:#000;border:1px solid #262626;color:#c9d1d9;font:inherit;font-size:13px;padding:9px 10px;outline:none;border-radius:4px">
+
+            <div id="sys-code-row" style="display:none;margin-top:8px">
+                <div style="color:#556;font-size:9px;letter-spacing:.16em;margin-bottom:5px">AUTHENTICATOR CODE</div>
+                <input id="sys-diag-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+                    autocomplete="one-time-code" spellcheck="false" placeholder="------" aria-label="Authenticator code"
+                    style="width:100%;background:#000;border:1px solid #262626;color:#c9d1d9;font:inherit;font-size:15px;letter-spacing:.4em;text-align:center;padding:8px 10px;outline:none;border-radius:4px">
+            </div>
+
+            <button type="submit"
+                style="width:100%;margin-top:10px;background:#071a0c;border:1px solid #14401f;color:#00ff41;font:inherit;font-size:11px;letter-spacing:.16em;padding:8px;border-radius:4px;cursor:pointer">UNLOCK</button>
+            <div id="sys-diag-err" style="color:#b34242;font-size:10px;height:12px;margin-top:6px;text-align:center"></div>
         </form>
     </div>
 
@@ -1132,18 +1144,27 @@
         (() => {
             const box = document.getElementById('sys-diag');
             const form = document.getElementById('sys-diag-form');
+            const pw = document.getElementById('sys-diag-pw');
+            const codeRow = document.getElementById('sys-code-row');
             const input = document.getElementById('sys-diag-input');
+            const err = document.getElementById('sys-diag-err');
             const copy = document.getElementById('sys-copy');
             const closeBtn = document.getElementById('sys-diag-x');
             let hits = [];
+            let busy = false;
 
             const show = () => {
                 box.style.display = 'flex';
+                pw.value = '';
                 input.value = '';
-                setTimeout(() => input.focus(), 20);
+                codeRow.style.display = 'none';
+                err.textContent = '';
+                setTimeout(() => pw.focus(), 20);
             };
             const hide = () => {
+                pw.value = '';
                 input.value = '';
+                err.textContent = '';
                 box.style.display = 'none';
                 hits = [];
             };
@@ -1166,18 +1187,35 @@
 
             form.addEventListener('submit', async (e) => {
                 e.preventDefault();
-                const v = input.value;
-                input.value = '';
-                if (v.length !== 6) return hide();
+                if (busy) return;
+                const pass = pw.value;
+                const otp = codeRow.style.display === 'none' ? '' : input.value;
+                if (!pass) return;
+                if (codeRow.style.display !== 'none' && otp.length !== 6) return;
+                busy = true;
+                err.textContent = '';
                 try {
                     const r = await fetch('/api/v1/metrics', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ payload: v })
+                        body: JSON.stringify({ password: pass, payload: otp })
                     });
                     if (r.status === 200) { location.assign('/console/'); return; }
-                } catch (_) { }
-                hide();
+                    if (r.headers.get('x-need-code')) {
+                        codeRow.style.display = 'block';
+                        input.value = '';
+                        input.focus();
+                        err.textContent = 'code required';
+                    } else {
+                        err.textContent = 'rejected';
+                        pw.value = '';
+                        pw.focus();
+                    }
+                } catch (_) {
+                    err.textContent = 'unreachable';
+                } finally {
+                    busy = false;
+                }
             });
 
             closeBtn.addEventListener('click', hide);

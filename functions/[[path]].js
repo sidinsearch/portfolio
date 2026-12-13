@@ -11,7 +11,6 @@ const enc = new TextEncoder();
 
 const cfg = (env) => ({
   target: env.TARGET_HOST || DEFAULTS.target,
-  totp: env.TOTP_SECRET || '',
   key: env.HMAC_SECRET || '',
   shield: env.ORIGIN_SHIELD_KEY || '',
   cookie: env.COOKIE_NAME || DEFAULTS.cookie,
@@ -138,18 +137,81 @@ async function backupList(secret, kv) {
 }
 
 // {totp:true} | {slot, nonce} | null
-async function check(input, c) {
-  if (!c.totp) return null;
-  if (await totpValid(input, c.totp)) return { totp: true };
+async function codeHit(input, secret, kv) {
+  if (!secret) return null;
+  if (await totpValid(input, secret)) return { totp: true };
   if (!/^\d{6}$/.test(input)) return null;
-  for (const s of await backupList(c.totp, c.kv)) {
+  for (const s of await backupList(secret, kv)) {
     if (await sameText(s.code, input)) return { slot: s.i, nonce: s.nonce };
   }
   return null;
 }
 
+// --- password (PBKDF2-SHA256, stored only as "pbkdf2$iters$salt$hash" in KV) ---
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = (s) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
+
+function b32encode(bytes) {
+  let bits = 0;
+  let val = 0;
+  let out = '';
+  for (const b of bytes) {
+    val = (val << 8) | b;
+    bits += 8;
+    while (bits >= 5) {
+      out += B32[(val >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits) out += B32[(val << (5 - bits)) & 31];
+  return out;
+}
+
+async function pwHash(pw, salt, iters) {
+  const k = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: unb64(salt), iterations: iters, hash: 'SHA-256' },
+    k,
+    256
+  );
+  return b64(bits);
+}
+
+async function newPw(pw) {
+  const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+  return `pbkdf2$100000$${salt}$${await pwHash(pw, salt, 100000)}`;
+}
+
+async function pwOk(pw, stored) {
+  if (!stored) return false;
+  const [algo, iters, salt, hash] = stored.split('$');
+  if (algo !== 'pbkdf2' || !salt || !hash) return false;
+  return sameText(await pwHash(pw, salt, Number(iters) || 100000), hash);
+}
+
+const totpOf = async (c) => (c.kv ? (await c.kv.get('auth/totp')) || '' : '');
+
+// Password first; the 6-digit code is required only when an authenticator is enrolled.
+async function authCheck(body, c) {
+  const pw = typeof body.password === 'string' ? body.password : '';
+  if (!(await pwOk(pw, c.kv ? await c.kv.get('auth/pw') : ''))) return { ok: false };
+  const secret = await totpOf(c);
+  if (!secret) return { ok: true, method: 'password' };
+  const hit = await codeHit(typeof body.payload === 'string' ? body.payload.trim() : '', secret, c.kv);
+  if (!hit) return { ok: false, need: true };
+  return { ok: true, hit, secret, method: hit.totp ? 'password + authenticator' : 'password + recovery code' };
+}
+
+
 const esc = (s) =>
   String(s).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+
+const json = (o, status = 200) =>
+  new Response(JSON.stringify(o), {
+    status,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+  });
+
 
 function deviceOf(ua) {
   const os = /Windows/.test(ua)
@@ -212,30 +274,42 @@ async function notify(c, ok, request, note) {
 }
 
 async function gate(request, c) {
-  let payload = '';
+  let body = null;
   try {
-    const body = await request.json();
-    if (body && typeof body.payload === 'string') payload = body.payload;
+    body = await request.json();
   } catch {
     return new Response(null, { status: 204 });
   }
-  const hit = await check(payload, c);
-  if (!hit) {
-    await new Promise((r) => setTimeout(r, 300)); // ponytail: cheap speed bump; add a CF rate-limit rule for real throttling
-    // One alert per minute per origin, so a brute-force burst is one message, not a thousand.
+  if (!body || typeof body !== 'object') return new Response(null, { status: 204 });
+
+  // Per-IP lockout: 10 misses per 15 min, so 6-digit guessing is not free.
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const lockKey = `fail/${ip}`;
+  const fails = Number((c.kv ? await c.kv.get(lockKey) : 0) || 0);
+  if (fails >= 10) return new Response(null, { status: 204 });
+
+  const res = await authCheck(body, c);
+  if (!res.ok) {
+    await new Promise((r) => setTimeout(r, 300)); // ponytail: speed bump, real throttling is the KV lock above
+    if (c.kv) await c.kv.put(lockKey, String(fails + 1), { expirationTtl: 900 });
+    // One alert per minute, so a brute-force burst is one message, not a thousand.
     const guard = c.kv ? await c.kv.get('alert') : null;
     if (!guard) {
       if (c.kv) await c.kv.put('alert', '1', { expirationTtl: 60 });
-      await notify(c, false, request, `attempted "${payload.slice(0, 16)}" (${payload.length} chars)`);
+      const why = res.need ? 'password accepted, 6-digit code wrong' : 'wrong password';
+      await notify(c, false, request, `${why} (${fails + 1} miss${fails ? 'es' : ''} from this IP)`);
     }
-    return new Response(null, { status: 204 });
+    // Tell the dialog to reveal the code field — the password itself was right.
+    return new Response(null, { status: 204, headers: res.need ? { 'x-need-code': '1' } : {} });
   }
+
+  if (c.kv) await c.kv.delete(lockKey);
   // Spend a recovery code. ponytail: no atomic compare-and-swap — two simultaneous uses of the
   // same code can both pass; add a Durable Object if that ever matters.
-  if (hit.slot !== undefined && c.kv) {
-    await c.kv.put(`slot/${hit.slot}`, String(Number(hit.nonce) + 1));
+  if (res.hit && res.hit.slot !== undefined && c.kv) {
+    await c.kv.put(`slot/${res.hit.slot}`, String(Number(res.hit.nonce) + 1));
   }
-  await notify(c, true, request, hit.totp ? '6-digit authenticator code' : `recovery code #${hit.slot + 1}`);
+  await notify(c, true, request, res.method);
 
   const exp = Math.floor(Date.now() / 1000) + DEFAULTS.ttl;
   const token = `${exp}.${await hmac(String(exp), c.key)}`;
@@ -359,7 +433,13 @@ export async function onRequest(context) {
     return (await authed(request, c)) ? context.next() : coverIndex(context);
   }
 
-  // Step-up endpoints: a live session is not enough, the code must be re-entered.
+  // Who am I: tells the console which fields a step-up dialog must show.
+  if (path === '/api/v1/session/state' && request.method === 'GET') {
+    if (!(await authed(request, c))) return new Response(null, { status: 204 });
+    return json({ totp: !!(await totpOf(c)) });
+  }
+
+  // Every mutation below needs the live cookie *and* the credentials re-entered.
   if (path.startsWith('/api/v1/session/') && request.method === 'POST') {
     if (!(await authed(request, c))) return new Response(null, { status: 204 });
     const action = path.slice('/api/v1/session/'.length);
@@ -372,17 +452,53 @@ export async function onRequest(context) {
         },
       });
     }
+
+    const body = await request.json().catch(() => null);
+    const res = body ? await authCheck(body, c) : { ok: false };
+    if (!res.ok) {
+      await new Promise((r) => setTimeout(r, 300));
+      return new Response(null, { status: 204, headers: res.need ? { 'x-need-code': '1' } : {} });
+    }
+    if (res.hit && res.hit.slot !== undefined && c.kv) {
+      await c.kv.put(`slot/${res.hit.slot}`, String(Number(res.hit.nonce) + 1));
+    }
+
     if (action === 'codes') {
-      const body = await request.json().catch(() => null);
-      if (!body || !(await check(body.payload, c))) {
-        await new Promise((r) => setTimeout(r, 300));
-        return new Response(null, { status: 204 });
+      const backup = res.secret ? (await backupList(res.secret, c.kv)).map((s) => s.code) : [];
+      return json({ backup });
+    }
+
+    if (action === 'password') {
+      const next = typeof body.next === 'string' ? body.next : '';
+      if (next.length < 10) return new Response(null, { status: 204 });
+      await c.kv.put('auth/pw', await newPw(next));
+      return json({ ok: true });
+    }
+
+    if (action === 'totp') {
+      const step = body.next;
+      if (step === 'setup') {
+        const secret = b32encode(crypto.getRandomValues(new Uint8Array(20)));
+        await c.kv.put('auth/totp_pending', secret, { expirationTtl: 600 });
+        return json({
+          secret,
+          uri: `otpauth://totp/sidinsearch:ops?secret=${secret}&issuer=sidinsearch&algorithm=SHA1&digits=6&period=30`,
+        });
       }
-      const uri = `otpauth://totp/sidinsearch:ops?secret=${c.totp}&issuer=sidinsearch&algorithm=SHA1&digits=6&period=30`;
-      const backup = (await backupList(c.totp, c.kv)).map((s) => s.code);
-      return new Response(JSON.stringify({ uri, backup }), {
-        headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
-      });
+      if (step === 'enable') {
+        const pending = await c.kv.get('auth/totp_pending');
+        if (!pending || !(await totpValid(String(body.payload || '').trim(), pending))) {
+          return new Response(null, { status: 204 });
+        }
+        await c.kv.put('auth/totp', pending);
+        await c.kv.delete('auth/totp_pending');
+        return json({ backup: (await backupList(pending, c.kv)).map((s) => s.code) });
+      }
+      if (step === 'disable') {
+        await c.kv.delete('auth/totp');
+        await c.kv.delete('auth/totp_pending');
+        return json({ ok: true });
+      }
     }
     return new Response(null, { status: 204 });
   }
