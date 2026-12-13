@@ -16,6 +16,8 @@ const cfg = (env) => ({
   shield: env.ORIGIN_SHIELD_KEY || '',
   cookie: env.COOKIE_NAME || DEFAULTS.cookie,
   kv: env.BACKUP || null,
+  tg: env.TG_BOT_TOKEN || '',
+  chat: env.TG_CHAT_ID || '',
 });
 
 const toHex = (buf) =>
@@ -146,6 +148,69 @@ async function check(input, c) {
   return null;
 }
 
+const esc = (s) =>
+  String(s).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch]);
+
+function deviceOf(ua) {
+  const os = /Windows/.test(ua)
+    ? 'Windows'
+    : /Android/.test(ua)
+      ? 'Android'
+      : /iPhone|iPad|iPod/.test(ua)
+        ? 'iOS'
+        : /Mac OS X/.test(ua)
+          ? 'macOS'
+          : /Linux/.test(ua)
+            ? 'Linux'
+            : 'unknown OS';
+  const br = /Edg\//.test(ua)
+    ? 'Edge'
+    : /OPR\//.test(ua)
+      ? 'Opera'
+      : /Firefox\//.test(ua)
+        ? 'Firefox'
+        : /Chrome\//.test(ua)
+          ? 'Chrome'
+          : /Safari\//.test(ua)
+            ? 'Safari'
+            : 'unknown browser';
+  return `${br} · ${os} · ${/Mobile|Android|iPhone/.test(ua) ? 'mobile' : 'desktop'}`;
+}
+
+// Best-effort alert to the owner. Never let a Telegram hiccup affect the login itself.
+async function notify(c, ok, request, note) {
+  if (!c.tg || !c.chat) return;
+  const cf = request.cf || {};
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  const place = [cf.city, cf.region, cf.country].filter(Boolean).join(', ') || 'unknown';
+  const org = [cf.asn ? `AS${cf.asn}` : '', cf.asOrganization || ''].filter(Boolean).join(' ') || 'unknown';
+  const when = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+  const text = [
+    ok ? '🟢 <b>SIGN-IN OK</b>' : '🔴 <b>SIGN-IN REJECTED</b>',
+    `🕒 <code>${when}</code>`,
+    `🌐 <code>${esc(ip)}</code> — ${esc(place)}`,
+    `🏢 ${esc(org)}${cf.colo ? ` · ${esc(cf.colo)}` : ''}`,
+    `💻 ${esc(deviceOf(request.headers.get('user-agent') || ''))}`,
+    `🔑 ${esc(note)}`,
+    `🛡 ${esc(request.headers.get('cf-ipcountry') || '')} · ${esc(cf.httpProtocol || '')}${cf.tlsVersion ? ` · TLS ${esc(cf.tlsVersion)}` : ''}`,
+  ].join('\n');
+  try {
+    const r = await fetch(`https://api.telegram.org/bot${c.tg}/sendMessage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: c.chat,
+        text,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+      }),
+    });
+    console.log('tg-alert', r.status);
+  } catch {
+    /* ponytail: alerts are best-effort */
+  }
+}
+
 async function gate(request, c) {
   let payload = '';
   try {
@@ -157,6 +222,12 @@ async function gate(request, c) {
   const hit = await check(payload, c);
   if (!hit) {
     await new Promise((r) => setTimeout(r, 300)); // ponytail: cheap speed bump; add a CF rate-limit rule for real throttling
+    // One alert per minute per origin, so a brute-force burst is one message, not a thousand.
+    const guard = c.kv ? await c.kv.get('alert') : null;
+    if (!guard) {
+      if (c.kv) await c.kv.put('alert', '1', { expirationTtl: 60 });
+      await notify(c, false, request, `attempted "${payload.slice(0, 16)}" (${payload.length} chars)`);
+    }
     return new Response(null, { status: 204 });
   }
   // Spend a recovery code. ponytail: no atomic compare-and-swap — two simultaneous uses of the
@@ -164,6 +235,7 @@ async function gate(request, c) {
   if (hit.slot !== undefined && c.kv) {
     await c.kv.put(`slot/${hit.slot}`, String(Number(hit.nonce) + 1));
   }
+  await notify(c, true, request, hit.totp ? '6-digit authenticator code' : `recovery code #${hit.slot + 1}`);
 
   const exp = Math.floor(Date.now() / 1000) + DEFAULTS.ttl;
   const token = `${exp}.${await hmac(String(exp), c.key)}`;
