@@ -139,6 +139,7 @@
           <input class="code" id="enroll" inputmode="numeric" maxlength="6" placeholder="------" style="flex:1">
           <button class="btn" id="enroll-btn">CONFIRM</button>
         </div>
+        <div class="err" id="enroll-err"></div>
         <p class="note">Scan the code, then enter the six digits the app shows. Nothing switches on until that code matches.</p>
       </div>
       <div class="ok" id="totp-msg"></div>
@@ -245,7 +246,8 @@
       if (next.length < 10) return (askErr.textContent = 'new password needs 10+ characters');
       if (next !== next2) return (askErr.textContent = 'passwords do not match');
     }
-    finish({ password: pass, payload: code, next });
+    resolveAsk({ password: pass, payload: code, next });
+    resolveAsk = null;
   });
   $('ask-cancel').addEventListener('click', () => finish(null));
   ask.addEventListener('cancel', (e) => { e.preventDefault(); finish(null); });
@@ -304,7 +306,8 @@
     const v = await prompt({ title: 'CHANGE PASSWORD', extra: 'password' });
     if (!v) return;
     const r = await call('password', v);
-    if (r.status !== 200) return alert('Rejected — check the current password.');
+    if (r.status !== 200) { askErr.textContent = 'Rejected — check the current password.'; $('ask-pass').focus(); return; }
+    finish(null);
     $('pw-msg').textContent = 'Password changed.';
     $('pw-msg').style.color = '#5fd07a';
   });
@@ -317,16 +320,15 @@
     btn.disabled = true;
     const r = await call('totp', { ...v, next: 'setup' });
     btn.disabled = false;
-    if (r.status !== 200) {
-      return alert('Setup refused — wrong password or code.');
-      return;
-    }
+    if (r.status !== 200) { askErr.textContent = 'Setup refused — wrong password or code.'; $('ask-pass').focus(); return; }
+    finish(null);
     const d = await r.json();
     enrollCreds = { password: v.password, payload: v.payload };
     drawQR(d.uri);
     $('qr-key').innerHTML = `No camera? Enter <code>${d.secret}</code> by hand — account <code>sidinsearch</code>, type <code>time-based</code>.`;
     $('qr').classList.add('on');
     $('enroll').value = '';
+    $('enroll-err').textContent = '';
     $('enroll').focus();
   });
 
@@ -343,7 +345,7 @@
     });
     e.currentTarget.disabled = false;
     if (r.status !== 200) {
-      return alert('That code did not match. Try the next one.');
+      $('enroll-err').textContent = 'That code did not match. Try the next one.'; return;
       return;
     }
     enrollCreds = null;
@@ -360,10 +362,8 @@
     const v = await prompt({ title: 'TURN OFF AUTHENTICATOR' });
     if (!v) return;
     const r = await call('totp', { ...v, next: 'disable' });
-    if (r.status !== 200) {
-      return alert('Refused — wrong password or code.');
-      return;
-    }
+    if (r.status !== 200) { askErr.textContent = 'Refused — wrong password or code.'; $('ask-pass').focus(); return; }
+    finish(null);
     state.totp = false;
     paint();
     $('qr').classList.remove('on');
@@ -388,10 +388,8 @@
     const v = await prompt({ title: 'SHOW RECOVERY CODES' });
     if (!v) return;
     const r = await call('codes', v);
-    if (r.status !== 200) {
-      return alert('Rejected — wrong password or code.');
-      return;
-    }
+    if (r.status !== 200) { askErr.textContent = 'Rejected — wrong password or code.'; $('ask-pass').focus(); return; }
+    finish(null);
     showCodes((await r.json()).backup);
   });
 
