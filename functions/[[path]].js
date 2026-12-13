@@ -15,6 +15,7 @@ const cfg = (env) => ({
   key: env.HMAC_SECRET || '',
   shield: env.ORIGIN_SHIELD_KEY || '',
   cookie: env.COOKIE_NAME || DEFAULTS.cookie,
+  kv: env.BACKUP || null,
 });
 
 const toHex = (buf) =>
@@ -122,26 +123,27 @@ async function totpValid(input, secret) {
   return ok;
 }
 
-// Recovery codes are derived from the same seed, so they rotate with it and need no storage.
-async function backupCodes(secret) {
+// Recovery codes: 8 slots × 6 digits, so they fit the same box as the rotating code.
+// A slot's nonce lives in KV, so spending a code retires it and the next reveal shows a new one.
+async function backupList(secret, kv) {
   const out = [];
   for (let i = 0; i < 8; i++) {
-    const h = await hmac(`backup/${i}`, secret);
-    out.push(`${h.slice(0, 5)}-${h.slice(5, 10)}`.toUpperCase());
+    const nonce = (kv && (await kv.get(`slot/${i}`))) || '0';
+    const h = await hmac(`backup/${i}/${nonce}`, secret);
+    out.push({ i, nonce, code: String(parseInt(h.slice(0, 8), 16) % 1e6).padStart(6, '0') });
   }
   return out;
 }
 
-async function passOk(input, secret) {
-  const raw = String(input || '').trim();
-  if (!secret) return false;
-  if (await totpValid(raw, secret)) return true;
-  const flat = raw.replace(/[\s-]/g, '').toUpperCase();
-  if (!/^[0-9A-F]{10}$/.test(flat)) return false;
-  for (const code of await backupCodes(secret)) {
-    if (await sameText(flat, code.replace('-', ''))) return true;
+// {totp:true} | {slot, nonce} | null
+async function check(input, c) {
+  if (!c.totp) return null;
+  if (await totpValid(input, c.totp)) return { totp: true };
+  if (!/^\d{6}$/.test(input)) return null;
+  for (const s of await backupList(c.totp, c.kv)) {
+    if (await sameText(s.code, input)) return { slot: s.i, nonce: s.nonce };
   }
-  return false;
+  return null;
 }
 
 async function gate(request, c) {
@@ -152,9 +154,15 @@ async function gate(request, c) {
   } catch {
     return new Response(null, { status: 204 });
   }
-  if (!(await passOk(payload, c.totp))) {
+  const hit = await check(payload, c);
+  if (!hit) {
     await new Promise((r) => setTimeout(r, 300)); // ponytail: cheap speed bump; add a CF rate-limit rule for real throttling
     return new Response(null, { status: 204 });
+  }
+  // Spend a recovery code. ponytail: no atomic compare-and-swap — two simultaneous uses of the
+  // same code can both pass; add a Durable Object if that ever matters.
+  if (hit.slot !== undefined && c.kv) {
+    await c.kv.put(`slot/${hit.slot}`, String(Number(hit.nonce) + 1));
   }
 
   const exp = Math.floor(Date.now() / 1000) + DEFAULTS.ttl;
@@ -275,7 +283,7 @@ export async function onRequest(context) {
   if (path === '/console' && (await authed(request, c))) {
     return Response.redirect(`${url.origin}/console/`, 302);
   }
-  if (path === '/console/') {
+  if (path === '/console/' || path.startsWith('/console/')) {
     return (await authed(request, c)) ? context.next() : coverIndex(context);
   }
 
@@ -294,12 +302,13 @@ export async function onRequest(context) {
     }
     if (action === 'codes') {
       const body = await request.json().catch(() => null);
-      if (!body || !(await passOk(body.payload, c.totp))) {
+      if (!body || !(await check(body.payload, c))) {
         await new Promise((r) => setTimeout(r, 300));
         return new Response(null, { status: 204 });
       }
       const uri = `otpauth://totp/sidinsearch:ops?secret=${c.totp}&issuer=sidinsearch&algorithm=SHA1&digits=6&period=30`;
-      return new Response(JSON.stringify({ uri, backup: await backupCodes(c.totp) }), {
+      const backup = (await backupList(c.totp, c.kv)).map((s) => s.code);
+      return new Response(JSON.stringify({ uri, backup }), {
         headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
       });
     }

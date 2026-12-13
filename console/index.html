@@ -6,141 +6,266 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Console</title>
 <style>
-  :root { --bg:#080808; --panel:#0d0d0d; --line:#1e1e1e; --fg:#c9d1d9; --dim:#6b7280; --acc:#00ff41; }
-  * { box-sizing:border-box; }
-  body { margin:0; min-height:100vh; background:var(--bg); color:var(--fg);
-         font:13px/1.55 'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace; }
-  header { display:flex; align-items:center; justify-content:space-between;
-           padding:16px 22px; border-bottom:1px solid var(--line); }
-  .brand { letter-spacing:.18em; font-size:12px; color:var(--acc); }
-  .brand span { color:var(--dim); }
-  main { max-width:760px; margin:0 auto; padding:26px 22px 60px; }
-  h2 { font-size:10px; letter-spacing:.22em; color:var(--dim); font-weight:400; margin:26px 0 10px; }
-  h2:first-of-type { margin-top:0; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; }
-  a.card { display:block; text-decoration:none; color:inherit; background:var(--panel);
-           border:1px solid var(--line); border-radius:6px; padding:14px 15px; transition:border-color .15s,transform .15s; }
-  a.card:hover { border-color:#2f5f38; transform:translateY(-1px); }
-  .card b { display:block; font-size:13px; font-weight:500; color:#e6edf3; }
-  .card small { display:block; color:var(--dim); margin-top:3px; font-size:11px; }
-  .card .open { margin-top:12px; font-size:10px; letter-spacing:.16em; color:var(--acc); }
-  .row { display:flex; align-items:center; justify-content:space-between; gap:14px;
-         background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:12px 14px; margin-bottom:8px; }
-  .row b { font-weight:500; color:#e6edf3; }
-  .row p { margin:2px 0 0; color:var(--dim); font-size:11px; }
-  button { font:inherit; cursor:pointer; border-radius:4px; }
-  .ghost { background:none; border:1px solid var(--line); color:var(--dim); padding:6px 10px; font-size:10px; letter-spacing:.14em; }
-  .ghost:hover { color:var(--fg); border-color:#333; }
-  .act { background:#001b06; border:1px solid #1d4d2a; color:var(--acc); padding:6px 12px; font-size:10px; letter-spacing:.14em; }
-  .act:hover { background:#00260a; }
-  dialog { background:var(--panel); border:1px solid #26302a; color:var(--fg); border-radius:6px; padding:18px 20px; width:280px; }
-  dialog::backdrop { background:rgba(0,0,0,.8); }
-  dialog p { margin:0 0 10px; font-size:11px; color:var(--dim); letter-spacing:.1em; }
-  dialog input { width:100%; background:#000; border:1px solid #262626; color:var(--fg); font:inherit;
-                 font-size:15px; letter-spacing:.4em; text-align:center; padding:8px; border-radius:4px; outline:none; }
-  pre { margin:10px 0 0; padding:12px; background:#000; border:1px solid var(--line); border-radius:6px;
-        white-space:pre-wrap; word-break:break-all; color:#9fe3ae; font-size:12px; }
-  .hint { color:var(--dim); font-size:11px; margin:6px 0 0; }
-  .hidden { display:none; }
+  :root{
+    --bg:#070707; --panel:#0c0c0c; --panel2:#0a0a0a; --line:#1d1d1d; --line2:#2a2a2a;
+    --fg:#c9d1d9; --dim:#6b7280; --acc:#00ff41; --acc-dim:#1d4d2a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--fg);
+       font:13px/1.6 'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+       -webkit-font-smoothing:antialiased}
+  a{color:inherit}
+
+  .bar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 24px;
+       border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;
+       background:rgba(7,7,7,.92);backdrop-filter:blur(6px)}
+  .brand{display:flex;align-items:center;gap:10px;letter-spacing:.18em;font-size:11px;color:var(--acc)}
+  .brand i{width:6px;height:6px;border-radius:50%;background:var(--acc);
+           box-shadow:0 0 8px var(--acc);display:block}
+  .brand span{color:var(--dim)}
+  .bar-right{display:flex;align-items:center;gap:12px}
+  .pill{font-size:10px;letter-spacing:.14em;color:var(--dim);border:1px solid var(--line);
+        padding:5px 9px;border-radius:999px}
+
+  .wrap{max-width:900px;margin:0 auto;padding:30px 24px 70px}
+  .head{margin:6px 0 18px}
+  h1{margin:0;font-size:18px;font-weight:500;color:#e9eef3}
+  .sub{margin:4px 0 0;color:var(--dim);font-size:12px}
+  h2{font-size:10px;letter-spacing:.22em;color:var(--dim);font-weight:400;margin:34px 0 12px}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
+  .card{position:relative;display:flex;gap:14px;text-decoration:none;background:var(--panel);
+        border:1px solid var(--line);border-radius:10px;padding:16px;
+        transition:border-color .16s,background .16s,transform .16s}
+  .card:hover{border-color:var(--acc-dim);background:#0f1310;transform:translateY(-1px)}
+  .logo{flex:0 0 46px;height:46px;border-radius:9px;background:#111;border:1px solid var(--line2);
+        display:grid;place-items:center;overflow:hidden}
+  .logo img{width:32px;height:32px;display:block}
+  .card b{display:block;font-size:13.5px;font-weight:500;color:#e9eef3}
+  .card small{display:block;color:var(--dim);font-size:11.5px;margin-top:3px}
+  .card .go{position:absolute;right:14px;bottom:12px;font-size:10px;letter-spacing:.14em;
+            color:var(--acc);opacity:.75}
+  .card:hover .go{opacity:1}
+  .live{position:absolute;right:14px;top:14px;font-size:9px;letter-spacing:.14em;color:var(--acc);
+        border:1px solid var(--acc-dim);background:#03170a;border-radius:999px;padding:2px 7px}
+
+  .panels{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media (max-width:720px){.panels{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+  .panel h3{margin:0;font-size:12.5px;font-weight:500;color:#e9eef3}
+  .panel p{margin:4px 0 14px;color:var(--dim);font-size:11.5px;line-height:1.5}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+
+  button{font:inherit;cursor:pointer;border-radius:6px}
+  .btn{background:#03170a;border:1px solid var(--acc-dim);color:var(--acc);
+       padding:8px 13px;font-size:10.5px;letter-spacing:.12em}
+  .btn:hover{background:#04200d}
+  .btn:disabled{opacity:.5;cursor:default}
+  .ghost{background:transparent;border:1px solid var(--line2);color:var(--dim);
+         padding:7px 12px;font-size:10.5px;letter-spacing:.12em}
+  .ghost:hover{color:var(--fg);border-color:#3a3a3a}
+
+  .qr{display:none;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+  .qr.on{display:block}
+  .qr canvas{width:196px;height:196px;image-rendering:pixelated;background:#fff;border-radius:8px}
+  .key{margin-top:12px;font-size:10.5px;color:var(--dim);word-break:break-all;line-height:1.8}
+  .key code{color:#9fe3ae;font-size:10.5px}
+
+  .codes{display:none;margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
+  .codes.on{display:block}
+  .codes ol{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;
+            gap:6px 12px}
+  .codes li{background:var(--panel2);border:1px solid var(--line);border-radius:5px;
+            padding:6px 10px;font-size:13px;letter-spacing:.18em;color:#c8f7d2}
+  .note{margin:12px 0 0;font-size:10.5px;color:#8b6b1f;line-height:1.6}
+
+  dialog{background:var(--panel);border:1px solid var(--line2);color:var(--fg);
+         border-radius:10px;padding:20px;width:300px}
+  dialog::backdrop{background:rgba(0,0,0,.82);backdrop-filter:blur(2px)}
+  dialog p{margin:0 0 12px;font-size:10px;letter-spacing:.16em;color:var(--dim)}
+  dialog input{width:100%;background:#000;border:1px solid #262626;color:var(--fg);font:inherit;
+               font-size:18px;letter-spacing:.45em;text-align:center;padding:9px;border-radius:6px;
+               outline:none;text-indent:.45em}
+  dialog input:focus{border-color:var(--acc-dim)}
+  .err{color:#e05252;font-size:11px;margin-top:8px;min-height:15px;letter-spacing:.02em}
+
+  .foot{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);display:flex;
+        justify-content:space-between;color:#3d4450;font-size:10px;letter-spacing:.1em}
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">SID<span>//</span>SYS</div>
-  <button class="ghost" id="out">SIGN OUT</button>
-</header>
-<main>
-  <section>
-    <h2>SERVICES</h2>
-    <div class="grid" id="grid"></div>
-  </section>
 
-  <section>
-    <h2>ACCESS</h2>
-    <div class="row">
-      <div><b>Authenticator</b><p>Add this account to another device.</p></div>
-      <button class="act" data-reveal="enroll">REVEAL</button>
+<div class="bar">
+  <div class="brand"><i></i>SID<span>//</span>SYS</div>
+  <div class="bar-right">
+    <span class="pill">SESSION ACTIVE</span>
+    <button class="ghost" id="out">SIGN OUT</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="head">
+    <h1>Services</h1>
+    <p class="sub">Machines and applications reachable from this session.</p>
+  </div>
+  <div class="grid" id="grid"></div>
+
+  <h2>SECURITY</h2>
+  <div class="panels">
+    <div class="panel">
+      <h3>Authenticator</h3>
+      <p>Add this account to a phone app so the rotating code lives there.</p>
+      <div class="row"><button class="btn" id="qr-btn">SHOW QR</button></div>
+      <div class="qr" id="qr">
+        <canvas id="qr-canvas"></canvas>
+        <div class="key" id="qr-key"></div>
+      </div>
     </div>
-    <div class="row">
-      <div><b>Recovery codes</b><p>Eight codes, for when the phone is gone.</p></div>
-      <button class="act" data-reveal="backup">REVEAL</button>
+
+    <div class="panel">
+      <h3>Recovery codes</h3>
+      <p>Eight 6-digit codes for when the phone is gone. Type one into the diagnostics box instead of the rotating code.</p>
+      <div class="row">
+        <button class="btn" id="bc-btn">SHOW CODES</button>
+        <button class="ghost" id="bc-copy" disabled>COPY</button>
+      </div>
+      <div class="codes" id="codes">
+        <ol id="codes-list"></ol>
+        <p class="note">Each code works exactly once. The moment you use one, it is replaced by a new code in this list.</p>
+      </div>
     </div>
-    <div id="out-panel" class="hidden">
-      <pre id="out-body"></pre>
-      <p class="hint" id="out-hint"></p>
-    </div>
-  </section>
-</main>
+  </div>
+
+  <div class="foot">
+    <span>ONE SESSION · 12 HOURS</span>
+    <span id="clock"></span>
+  </div>
+</div>
 
 <dialog id="ask">
   <form method="dialog" id="ask-form">
-    <p>CONFIRM CODE</p>
-    <input id="ask-input" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="------">
+    <p>CONFIRM WITH A CODE</p>
+    <input id="ask-input" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code"
+           maxlength="6" placeholder="------">
+    <div class="err" id="ask-err"></div>
   </form>
 </dialog>
 
+<script src="qrcode.min.js"></script>
 <script>
   // Add a service here — one line, it shows up on the grid.
   const SERVICES = [
-    { name: 'Workstation', meta: 'Full desktop session', href: '/workspace/' }
+    { name: 'Apache Guacamole', meta: 'Full desktop session · HTML5', href: '/workspace/', icon: 'guac.svg', live: true }
   ];
 
-  document.getElementById('grid').innerHTML = SERVICES.map((s) =>
-    `<a class="card" href="${s.href}"><b>${s.name}</b><small>${s.meta}</small><div class="open">OPEN &rarr;</div></a>`
-  ).join('');
+  document.getElementById('grid').innerHTML = SERVICES.map((s) => `
+    <a class="card" href="${s.href}">
+      ${s.live ? '<span class="live">LIVE</span>' : ''}
+      <span class="logo"><img src="${s.icon}" alt=""></span>
+      <span><b>${s.name}</b><small>${s.meta}</small></span>
+      <span class="go">OPEN &rarr;</span>
+    </a>`).join('');
 
   const ask = document.getElementById('ask');
   const askInput = document.getElementById('ask-input');
-  const outPanel = document.getElementById('out-panel');
-  const outBody = document.getElementById('out-body');
-  const outHint = document.getElementById('out-hint');
-  let pending = null;
+  const askErr = document.getElementById('ask-err');
+  const qrBox = document.getElementById('qr');
+  const codesBox = document.getElementById('codes');
+  let resolveAsk = null;
 
-  document.querySelectorAll('[data-reveal]').forEach((b) => {
-    b.addEventListener('click', () => {
-      pending = b.dataset.reveal;
-      askInput.value = '';
-      outPanel.classList.add('hidden');
-      ask.showModal();
-      setTimeout(() => askInput.focus(), 30);
-    });
+  const wantCode = () => new Promise((resolve) => {
+    resolveAsk = resolve;
+    askInput.value = '';
+    askErr.textContent = '';
+    ask.showModal();
+    setTimeout(() => askInput.focus(), 30);
   });
 
   askInput.addEventListener('input', () => {
-    askInput.value = askInput.value.replace(/[^0-9A-Fa-f-]/g, '').slice(0, 11);
+    askInput.value = askInput.value.replace(/\D/g, '').slice(0, 6);
   });
 
-  document.getElementById('ask-form').addEventListener('submit', async (e) => {
+  document.getElementById('ask-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const code = askInput.value.trim();
+    const v = askInput.value.trim();
     ask.close();
-    if (!code) return;
+    if (resolveAsk) resolveAsk(v || null);
+    resolveAsk = null;
+  });
+
+  async function stepUp(button) {
+    const code = await wantCode();
+    if (!code) return null;
+    button.disabled = true;
     const r = await fetch('/api/v1/session/codes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ payload: code })
     });
+    button.disabled = false;
     if (r.status !== 200) {
-      outBody.textContent = 'CODE REJECTED';
-      outHint.textContent = '';
-      outPanel.classList.remove('hidden');
-      return;
+      alert('Code rejected.');
+      return null;
     }
-    const d = await r.json();
-    if (pending === 'enroll') {
-      outBody.textContent = d.uri;
-      outHint.textContent = 'Authenticator > Add account > Enter key manually. The key sits between "secret=" and "&issuer".';
-    } else {
-      outBody.textContent = d.backup.join('\n');
-      outHint.textContent = 'Each one works once the phone is unavailable — same rule as the rotating code.';
+    return r.json();
+  }
+
+  function drawQR(uri) {
+    const q = qrcode(0, 'M');
+    q.addData(uri);
+    q.make();
+    const n = q.getModuleCount();
+    const canvas = document.getElementById('qr-canvas');
+    const scale = Math.max(2, Math.floor(180 / n));
+    const pad = 8;
+    canvas.width = n * scale + pad * 2;
+    canvas.height = canvas.width;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = '#000';
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        if (q.isDark(r, c)) ctx.fillRect(pad + c * scale, pad + r * scale, scale, scale);
+      }
     }
-    outPanel.classList.remove('hidden');
+  }
+
+  document.getElementById('qr-btn').addEventListener('click', async (e) => {
+    const d = await stepUp(e.currentTarget);
+    if (!d) return;
+    drawQR(d.uri);
+    const key = new URL(d.uri).searchParams.get('secret');
+    document.getElementById('qr-key').innerHTML =
+      `No camera? Enter <code>${key}</code> by hand — account <code>sidinsearch</code>, type <code>time-based</code>.`;
+    qrBox.classList.add('on');
+    codesBox.classList.remove('on');
+  });
+
+  document.getElementById('bc-btn').addEventListener('click', async (e) => {
+    const d = await stepUp(e.currentTarget);
+    if (!d) return;
+    document.getElementById('codes-list').innerHTML = d.backup.map((c) => `<li>${c}</li>`).join('');
+    codesBox.classList.add('on');
+    qrBox.classList.remove('on');
+    const copy = document.getElementById('bc-copy');
+    copy.disabled = false;
+    copy.onclick = async () => {
+      await navigator.clipboard.writeText(d.backup.join('\n'));
+      copy.textContent = 'COPIED';
+      setTimeout(() => (copy.textContent = 'COPY'), 1600);
+    };
   });
 
   document.getElementById('out').addEventListener('click', async () => {
     await fetch('/api/v1/session/logout', { method: 'POST' });
     location.assign('/');
   });
+
+  const clock = document.getElementById('clock');
+  const tick = () => (clock.textContent = new Date().toISOString().slice(11, 19) + ' UTC');
+  tick();
+  setInterval(tick, 1000);
 </script>
 </body>
 </html>

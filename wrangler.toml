@@ -5,3 +5,7 @@ pages_build_output_dir = "dist"
 [vars]
 TARGET_HOST = "remote.sid0x.me"
 COOKIE_NAME = "__Host-cf_edge_ctx"
+
+[[kv_namespaces]]
+binding = "BACKUP"
+id = "356dfd6e83b84c7ba668a210cbf717f3"
