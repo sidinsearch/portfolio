@@ -11,7 +11,7 @@ const enc = new TextEncoder();
 
 const cfg = (env) => ({
   target: env.TARGET_HOST || DEFAULTS.target,
-  gate: env.GATE_SECRET || '',
+  totp: env.TOTP_SECRET || '',
   key: env.HMAC_SECRET || '',
   shield: env.ORIGIN_SHIELD_KEY || '',
   cookie: env.COOKIE_NAME || DEFAULTS.cookie,
@@ -74,6 +74,54 @@ async function tokenValid(token, key) {
 
 const authed = async (request, c) => tokenValid(readCookie(request, c.cookie), c.key);
 
+// --- TOTP (RFC 6238, SHA-1 / 6 digits / 30 s) — secret lives only in the Pages env ---
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+function b32decode(s) {
+  let bits = 0;
+  let val = 0;
+  const out = [];
+  for (const ch of s.toUpperCase().replace(/[^A-Z2-7]/g, '')) {
+    val = (val << 5) | B32.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) {
+      out.push((val >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(out);
+}
+
+async function totpAt(secret, step) {
+  const k = await crypto.subtle.importKey(
+    'raw',
+    b32decode(secret),
+    { name: 'HMAC', hash: 'SHA-1' },
+    false,
+    ['sign']
+  );
+  const buf = new ArrayBuffer(8);
+  const dv = new DataView(buf);
+  dv.setUint32(0, Math.floor(step / 2 ** 32));
+  dv.setUint32(4, step >>> 0);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', k, buf));
+  const o = mac[19] & 0xf;
+  const n =
+    (((mac[o] & 0x7f) << 24) | (mac[o + 1] << 16) | (mac[o + 2] << 8) | mac[o + 3]) % 1e6;
+  return String(n).padStart(6, '0');
+}
+
+// ±1 step of drift so a slightly-off phone clock still works.
+async function totpValid(input, secret) {
+  if (!/^\d{6}$/.test(input) || !secret) return false;
+  const step = Math.floor(Date.now() / 30000);
+  let ok = false;
+  for (let d = -1; d <= 1; d++) {
+    if (await sameText(input, await totpAt(secret, step + d))) ok = true;
+  }
+  return ok;
+}
+
 async function gate(request, c) {
   let payload = '';
   try {
@@ -82,7 +130,10 @@ async function gate(request, c) {
   } catch {
     return new Response(null, { status: 204 });
   }
-  if (!(await sameText(payload, c.gate))) return new Response(null, { status: 204 });
+  if (!(await totpValid(payload.trim(), c.totp))) {
+    await new Promise((r) => setTimeout(r, 300)); // ponytail: cheap speed bump; add a CF rate-limit rule for real throttling
+    return new Response(null, { status: 204 });
+  }
 
   const exp = Math.floor(Date.now() / 1000) + DEFAULTS.ttl;
   const token = `${exp}.${await hmac(String(exp), c.key)}`;

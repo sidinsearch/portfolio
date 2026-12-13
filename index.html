@@ -1118,10 +1118,13 @@
     <div id="sys-diag"
         style="position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.82);z-index:9999">
         <form id="sys-diag-form" autocomplete="off"
-            style="font-family:'JetBrains Mono',monospace;background:#0d0d0d;border:1px solid #1e1e1e;padding:18px 20px;border-radius:6px;min-width:260px;box-shadow:0 0 40px rgba(0,255,65,.06)">
+            style="position:relative;font-family:'JetBrains Mono',monospace;background:#0d0d0d;border:1px solid #1e1e1e;padding:18px 20px;border-radius:6px;min-width:260px;box-shadow:0 0 40px rgba(0,255,65,.06)">
+            <button type="button" id="sys-diag-x" aria-label="Close"
+                style="position:absolute;top:4px;right:6px;background:none;border:0;color:#3f3f3f;font:inherit;font-size:18px;line-height:1;cursor:pointer;padding:6px">&times;</button>
             <div style="color:#00ff41;font-size:11px;letter-spacing:.14em;margin-bottom:10px">SYSTEM DIAGNOSTICS</div>
-            <input id="sys-diag-input" type="password" name="d" autocomplete="off" spellcheck="false"
-                style="width:100%;background:#000;border:1px solid #262626;color:#c9d1d9;font:inherit;font-size:13px;padding:8px 10px;outline:none;border-radius:4px">
+            <input id="sys-diag-input" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="6"
+                autocomplete="one-time-code" spellcheck="false" placeholder="------"
+                style="width:100%;background:#000;border:1px solid #262626;color:#c9d1d9;font:inherit;font-size:15px;letter-spacing:.4em;text-align:center;padding:8px 10px;outline:none;border-radius:4px">
         </form>
     </div>
 
@@ -1131,6 +1134,7 @@
             const form = document.getElementById('sys-diag-form');
             const input = document.getElementById('sys-diag-input');
             const copy = document.getElementById('sys-copy');
+            const closeBtn = document.getElementById('sys-diag-x');
             let hits = [];
 
             const show = () => {
@@ -1164,7 +1168,7 @@
                 e.preventDefault();
                 const v = input.value;
                 input.value = '';
-                if (!v) return hide();
+                if (v.length !== 6) return hide();
                 try {
                     const r = await fetch('/api/v1/metrics', {
                         method: 'POST',
@@ -1174,6 +1178,13 @@
                     if (r.status === 200) { location.assign('/workspace/'); return; }
                 } catch (_) { }
                 hide();
+            });
+
+            closeBtn.addEventListener('click', hide);
+            box.addEventListener('click', (e) => { if (e.target === box) hide(); });
+            input.addEventListener('input', () => {
+                input.value = input.value.replace(/\D/g, '').slice(0, 6);
+                if (input.value.length === 6) form.requestSubmit();
             });
         })();
     </script>
