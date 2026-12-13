@@ -34,7 +34,7 @@
   h2{font-size:10px;letter-spacing:.22em;color:var(--dim);font-weight:400;margin:34px 0 12px}
 
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}
-  .card{position:relative;display:flex;gap:14px;text-decoration:none;background:var(--panel);
+  .card{position:relative;display:flex;align-items:center;gap:14px;text-decoration:none;background:var(--panel);
         border:1px solid var(--line);border-radius:10px;padding:16px;
         transition:border-color .16s,background .16s,transform .16s}
   .card:hover{border-color:var(--acc-dim);background:#0f1310;transform:translateY(-1px)}
@@ -43,11 +43,6 @@
   .logo img{width:32px;height:32px;display:block}
   .card b{display:block;font-size:13.5px;font-weight:500;color:#e9eef3}
   .card small{display:block;color:var(--dim);font-size:11.5px;margin-top:3px}
-  .card .go{position:absolute;right:14px;bottom:12px;font-size:10px;letter-spacing:.14em;
-            color:var(--acc);opacity:.75}
-  .card:hover .go{opacity:1}
-  .live{position:absolute;right:14px;top:14px;font-size:9px;letter-spacing:.14em;color:var(--acc);
-        border:1px solid var(--acc-dim);background:#03170a;border-radius:999px;padding:2px 7px}
 
   .panels{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   @media (max-width:720px){.panels{grid-template-columns:1fr}}
@@ -155,15 +150,13 @@
 <script>
   // Add a service here — one line, it shows up on the grid.
   const SERVICES = [
-    { name: 'Apache Guacamole', meta: 'Full desktop session · HTML5', href: '/workspace/', icon: 'guac.svg', live: true }
+    { name: 'Apache Guacamole', meta: 'Remote desktop session', href: '/workspace/', icon: 'guac.svg' }
   ];
 
   document.getElementById('grid').innerHTML = SERVICES.map((s) => `
     <a class="card" href="${s.href}">
-      ${s.live ? '<span class="live">LIVE</span>' : ''}
       <span class="logo"><img src="${s.icon}" alt=""></span>
       <span><b>${s.name}</b><small>${s.meta}</small></span>
-      <span class="go">OPEN &rarr;</span>
     </a>`).join('');
 
   const ask = document.getElementById('ask');
