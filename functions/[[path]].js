@@ -15,6 +15,7 @@ const cfg = (env) => ({
   shield: env.ORIGIN_SHIELD_KEY || '',
   cookie: env.COOKIE_NAME || DEFAULTS.cookie,
   kv: env.BACKUP || null,
+  gate: env.GATE_SECRET || '',
   tg: env.TG_BOT_TOKEN || '',
   chat: env.TG_CHAT_ID || '',
 });
@@ -194,6 +195,9 @@ const totpOf = async (c) => (c.kv ? (await c.kv.get('auth/totp')) || '' : '');
 // Password first; the 6-digit code is required only when an authenticator is enrolled.
 async function authCheck(body, c) {
   const pw = typeof body.password === 'string' ? body.password : '';
+  // ponytail: one short shared key opens everything — skips password + TOTP.
+  // Unset GATE_SECRET in the Pages env to fall back to password + TOTP only.
+  if (c.gate && (await sameText(pw, c.gate))) return { ok: true, method: 'access key' };
   if (!(await pwOk(pw, c.kv ? await c.kv.get('auth/pw') : ''))) return { ok: false };
   const secret = await totpOf(c);
   if (!secret) return { ok: true, method: 'password' };
@@ -405,7 +409,8 @@ async function passthrough(context, c) {
   }
 
   const type = out.get('content-type') || '';
-  if (type.includes('text/html')) {
+  // ponytail: skip buffering for /tunnel — Guacamole streams real-time data there
+  if (type.includes('text/html') && !target.pathname.includes('/tunnel')) {
     out.delete('content-encoding');
     out.delete('content-length');
     const html = (await upstream.text()).replaceAll('/guacamole', '/workspace');

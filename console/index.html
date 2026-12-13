@@ -5,20 +5,28 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
 <title>Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root{
-    --bg:#070707; --panel:#0c0c0c; --panel2:#0a0a0a; --line:#1d1d1d; --line2:#2a2a2a;
+    --bg:#0a0a0a; --panel:#111111; --panel2:#0d0d0d; --line:#1e1e1e; --line2:#2a2a2a;
     --fg:#c9d1d9; --dim:#6b7280; --acc:#00ff41; --acc-dim:#1d4d2a;
   }
   *{box-sizing:border-box}
   body{margin:0;min-height:100vh;background:var(--bg);color:var(--fg);
-       font:13px/1.6 'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
-       -webkit-font-smoothing:antialiased}
+       font:13px/1.65 'Inter',system-ui,-apple-system,sans-serif;
+       -webkit-font-smoothing:antialiased;
+       background-image:linear-gradient(to right,rgba(0,255,65,.03) 1px,transparent 1px),
+                        linear-gradient(to bottom,rgba(0,255,65,.03) 1px,transparent 1px);
+       background-size:50px 50px;background-attachment:fixed}
+  .brand,h2,.pill,.btn,.ghost,.tag,.foot,dialog .t,.lbl,.err,.ok{
+       font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace}
   a{color:inherit}
 
   .bar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 24px;
        border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5;
-       background:rgba(7,7,7,.92);backdrop-filter:blur(6px)}
+       background:rgba(10,10,10,.92);backdrop-filter:blur(6px)}
   .brand{display:flex;align-items:center;gap:10px;letter-spacing:.18em;font-size:11px;color:var(--acc)}
   .brand i{width:6px;height:6px;border-radius:50%;background:var(--acc);
            box-shadow:0 0 8px var(--acc);display:block}
@@ -103,6 +111,7 @@
 <div class="bar">
   <div class="brand"><i></i>SID<span>//</span>SYS</div>
   <div class="bar-right">
+    <a class="pill" href="/" style="text-decoration:none">&#8592; PORTFOLIO</a>
     <span class="pill">SESSION ACTIVE</span>
     <button class="ghost" id="out">SIGN OUT</button>
   </div>
@@ -198,11 +207,12 @@
     { name: 'Apache Guacamole', meta: 'Remote desktop session', href: '/workspace/', icon: 'guac.svg' }
   ];
 
+  // Same-origin: the session cookie already authorises /workspace, so no token hand-off.
   document.getElementById('grid').innerHTML = SERVICES.map((s) => `
-    <a class="card" href="${s.href}">
-      <span class="logo"><img src="${s.icon}" alt=""></span>
-      <span><b>${s.name}</b><small>${s.meta}</small></span>
-    </a>`).join('');
+      <a class="card" href="${s.href}">
+        <span class="logo"><img src="${s.icon}" alt=""></span>
+        <span><b>${s.name}</b><small>${s.meta}</small></span>
+      </a>`).join('');
 
   const $ = (id) => document.getElementById(id);
   const ask = $('ask');
