@@ -122,6 +122,28 @@ async function totpValid(input, secret) {
   return ok;
 }
 
+// Recovery codes are derived from the same seed, so they rotate with it and need no storage.
+async function backupCodes(secret) {
+  const out = [];
+  for (let i = 0; i < 8; i++) {
+    const h = await hmac(`backup/${i}`, secret);
+    out.push(`${h.slice(0, 5)}-${h.slice(5, 10)}`.toUpperCase());
+  }
+  return out;
+}
+
+async function passOk(input, secret) {
+  const raw = String(input || '').trim();
+  if (!secret) return false;
+  if (await totpValid(raw, secret)) return true;
+  const flat = raw.replace(/[\s-]/g, '').toUpperCase();
+  if (!/^[0-9A-F]{10}$/.test(flat)) return false;
+  for (const code of await backupCodes(secret)) {
+    if (await sameText(flat, code.replace('-', ''))) return true;
+  }
+  return false;
+}
+
 async function gate(request, c) {
   let payload = '';
   try {
@@ -130,7 +152,7 @@ async function gate(request, c) {
   } catch {
     return new Response(null, { status: 204 });
   }
-  if (!(await totpValid(payload.trim(), c.totp))) {
+  if (!(await passOk(payload, c.totp))) {
     await new Promise((r) => setTimeout(r, 300)); // ponytail: cheap speed bump; add a CF rate-limit rule for real throttling
     return new Response(null, { status: 204 });
   }
@@ -147,9 +169,7 @@ async function gate(request, c) {
 }
 
 // Anything unauthenticated looks like the static cover site.
-async function cover(context) {
-  const res = await context.next();
-  if (res.status !== 404) return res;
+async function coverIndex(context) {
   try {
     const index = await context.env.ASSETS.fetch(
       new Request(new URL('/', context.request.url), context.request)
@@ -161,6 +181,12 @@ async function cover(context) {
   } catch {
     return new Response('', { status: 200, headers: { 'content-type': 'text/html' } });
   }
+}
+
+async function cover(context) {
+  const res = await context.next();
+  if (res.status !== 404) return res;
+  return coverIndex(context);
 }
 
 function fixUrl(value, c, host) {
@@ -245,6 +271,40 @@ export async function onRequest(context) {
   const path = url.pathname;
 
   if (path === '/api/v1/metrics' && request.method === 'POST') return gate(request, c);
+
+  if (path === '/console' && (await authed(request, c))) {
+    return Response.redirect(`${url.origin}/console/`, 302);
+  }
+  if (path === '/console/') {
+    return (await authed(request, c)) ? context.next() : coverIndex(context);
+  }
+
+  // Step-up endpoints: a live session is not enough, the code must be re-entered.
+  if (path.startsWith('/api/v1/session/') && request.method === 'POST') {
+    if (!(await authed(request, c))) return new Response(null, { status: 204 });
+    const action = path.slice('/api/v1/session/'.length);
+    if (action === 'logout') {
+      return new Response(null, {
+        status: 200,
+        headers: {
+          'set-cookie': `${c.cookie}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`,
+          'cache-control': 'no-store',
+        },
+      });
+    }
+    if (action === 'codes') {
+      const body = await request.json().catch(() => null);
+      if (!body || !(await passOk(body.payload, c.totp))) {
+        await new Promise((r) => setTimeout(r, 300));
+        return new Response(null, { status: 204 });
+      }
+      const uri = `otpauth://totp/sidinsearch:ops?secret=${c.totp}&issuer=sidinsearch&algorithm=SHA1&digits=6&period=30`;
+      return new Response(JSON.stringify({ uri, backup: await backupCodes(c.totp) }), {
+        headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+      });
+    }
+    return new Response(null, { status: 204 });
+  }
 
   if (path === '/workspace' || path.startsWith('/workspace/')) {
     if (await authed(request, c)) {

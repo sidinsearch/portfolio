@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Console</title>
+<style>
+  :root { --bg:#080808; --panel:#0d0d0d; --line:#1e1e1e; --fg:#c9d1d9; --dim:#6b7280; --acc:#00ff41; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--fg);
+         font:13px/1.55 'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace; }
+  header { display:flex; align-items:center; justify-content:space-between;
+           padding:16px 22px; border-bottom:1px solid var(--line); }
+  .brand { letter-spacing:.18em; font-size:12px; color:var(--acc); }
+  .brand span { color:var(--dim); }
+  main { max-width:760px; margin:0 auto; padding:26px 22px 60px; }
+  h2 { font-size:10px; letter-spacing:.22em; color:var(--dim); font-weight:400; margin:26px 0 10px; }
+  h2:first-of-type { margin-top:0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; }
+  a.card { display:block; text-decoration:none; color:inherit; background:var(--panel);
+           border:1px solid var(--line); border-radius:6px; padding:14px 15px; transition:border-color .15s,transform .15s; }
+  a.card:hover { border-color:#2f5f38; transform:translateY(-1px); }
+  .card b { display:block; font-size:13px; font-weight:500; color:#e6edf3; }
+  .card small { display:block; color:var(--dim); margin-top:3px; font-size:11px; }
+  .card .open { margin-top:12px; font-size:10px; letter-spacing:.16em; color:var(--acc); }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:14px;
+         background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:12px 14px; margin-bottom:8px; }
+  .row b { font-weight:500; color:#e6edf3; }
+  .row p { margin:2px 0 0; color:var(--dim); font-size:11px; }
+  button { font:inherit; cursor:pointer; border-radius:4px; }
+  .ghost { background:none; border:1px solid var(--line); color:var(--dim); padding:6px 10px; font-size:10px; letter-spacing:.14em; }
+  .ghost:hover { color:var(--fg); border-color:#333; }
+  .act { background:#001b06; border:1px solid #1d4d2a; color:var(--acc); padding:6px 12px; font-size:10px; letter-spacing:.14em; }
+  .act:hover { background:#00260a; }
+  dialog { background:var(--panel); border:1px solid #26302a; color:var(--fg); border-radius:6px; padding:18px 20px; width:280px; }
+  dialog::backdrop { background:rgba(0,0,0,.8); }
+  dialog p { margin:0 0 10px; font-size:11px; color:var(--dim); letter-spacing:.1em; }
+  dialog input { width:100%; background:#000; border:1px solid #262626; color:var(--fg); font:inherit;
+                 font-size:15px; letter-spacing:.4em; text-align:center; padding:8px; border-radius:4px; outline:none; }
+  pre { margin:10px 0 0; padding:12px; background:#000; border:1px solid var(--line); border-radius:6px;
+        white-space:pre-wrap; word-break:break-all; color:#9fe3ae; font-size:12px; }
+  .hint { color:var(--dim); font-size:11px; margin:6px 0 0; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">SID<span>//</span>SYS</div>
+  <button class="ghost" id="out">SIGN OUT</button>
+</header>
+<main>
+  <section>
+    <h2>SERVICES</h2>
+    <div class="grid" id="grid"></div>
+  </section>
+
+  <section>
+    <h2>ACCESS</h2>
+    <div class="row">
+      <div><b>Authenticator</b><p>Add this account to another device.</p></div>
+      <button class="act" data-reveal="enroll">REVEAL</button>
+    </div>
+    <div class="row">
+      <div><b>Recovery codes</b><p>Eight codes, for when the phone is gone.</p></div>
+      <button class="act" data-reveal="backup">REVEAL</button>
+    </div>
+    <div id="out-panel" class="hidden">
+      <pre id="out-body"></pre>
+      <p class="hint" id="out-hint"></p>
+    </div>
+  </section>
+</main>
+
+<dialog id="ask">
+  <form method="dialog" id="ask-form">
+    <p>CONFIRM CODE</p>
+    <input id="ask-input" inputmode="numeric" autocomplete="one-time-code" maxlength="11" placeholder="------">
+  </form>
+</dialog>
+
+<script>
+  // Add a service here — one line, it shows up on the grid.
+  const SERVICES = [
+    { name: 'Workstation', meta: 'Full desktop session', href: '/workspace/' }
+  ];
+
+  document.getElementById('grid').innerHTML = SERVICES.map((s) =>
+    `<a class="card" href="${s.href}"><b>${s.name}</b><small>${s.meta}</small><div class="open">OPEN &rarr;</div></a>`
+  ).join('');
+
+  const ask = document.getElementById('ask');
+  const askInput = document.getElementById('ask-input');
+  const outPanel = document.getElementById('out-panel');
+  const outBody = document.getElementById('out-body');
+  const outHint = document.getElementById('out-hint');
+  let pending = null;
+
+  document.querySelectorAll('[data-reveal]').forEach((b) => {
+    b.addEventListener('click', () => {
+      pending = b.dataset.reveal;
+      askInput.value = '';
+      outPanel.classList.add('hidden');
+      ask.showModal();
+      setTimeout(() => askInput.focus(), 30);
+    });
+  });
+
+  askInput.addEventListener('input', () => {
+    askInput.value = askInput.value.replace(/[^0-9A-Fa-f-]/g, '').slice(0, 11);
+  });
+
+  document.getElementById('ask-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const code = askInput.value.trim();
+    ask.close();
+    if (!code) return;
+    const r = await fetch('/api/v1/session/codes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payload: code })
+    });
+    if (r.status !== 200) {
+      outBody.textContent = 'CODE REJECTED';
+      outHint.textContent = '';
+      outPanel.classList.remove('hidden');
+      return;
+    }
+    const d = await r.json();
+    if (pending === 'enroll') {
+      outBody.textContent = d.uri;
+      outHint.textContent = 'Authenticator > Add account > Enter key manually. The key sits between "secret=" and "&issuer".';
+    } else {
+      outBody.textContent = d.backup.join('\n');
+      outHint.textContent = 'Each one works once the phone is unavailable — same rule as the rotating code.';
+    }
+    outPanel.classList.remove('hidden');
+  });
+
+  document.getElementById('out').addEventListener('click', async () => {
+    await fetch('/api/v1/session/logout', { method: 'POST' });
+    location.assign('/');
+  });
+</script>
+</body>
+</html>

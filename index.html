@@ -1175,7 +1175,7 @@
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ payload: v })
                     });
-                    if (r.status === 200) { location.assign('/workspace/'); return; }
+                    if (r.status === 200) { location.assign('/console/'); return; }
                 } catch (_) { }
                 hide();
             });
