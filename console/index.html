@@ -51,6 +51,20 @@
   .logo img{width:32px;height:32px;display:block}
   .card b{display:block;font-size:13.5px;font-weight:500;color:#e9eef3}
   .card small{display:block;color:var(--dim);font-size:11.5px;margin-top:3px}
+  .service{position:relative;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+  .service .card{border:0;background:transparent;padding-right:96px}
+  .funnel-switch{position:absolute;right:16px;top:20px;display:grid;justify-items:center;gap:3px;
+                 font-size:10px;color:var(--dim);cursor:pointer}
+  .funnel-switch input{appearance:none;margin:0;width:32px;height:18px;border:1px solid var(--line2);
+                       border-radius:999px;background:#222;cursor:pointer}
+  .funnel-switch input::before{content:'';display:block;width:12px;height:12px;margin:2px;
+                               border-radius:50%;background:#89919c;transition:transform .15s}
+  .funnel-switch input:checked{background:var(--acc-dim);border-color:var(--acc)}
+  .funnel-switch input:checked::before{transform:translateX(14px);background:var(--acc)}
+  .funnel-switch input:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+  .funnel-switch input:disabled{opacity:.45;cursor:wait}
+  .funnel-note{padding:0 16px 12px;font-size:11px;color:var(--dim);overflow-wrap:anywhere}
+  .funnel-note:empty{display:none}
 
   .panels{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:start}
   @media (max-width:640px){.panels{grid-template-columns:1fr}}
@@ -209,10 +223,17 @@
 
   // Same-origin: the session cookie already authorises /workspace, so no token hand-off.
   document.getElementById('grid').innerHTML = SERVICES.map((s) => `
-      <a class="card" href="${s.href}">
-        <span class="logo"><img src="${s.icon}" alt=""></span>
-        <span><b>${s.name}</b><small>${s.meta}</small></span>
-      </a>`).join('');
+      <div class="service">
+        <a class="card" id="guac-link" href="${s.href}" aria-describedby="funnel-msg">
+          <span class="logo"><img src="${s.icon}" alt=""></span>
+          <span><b>${s.name}</b><small>${s.meta}</small></span>
+        </a>
+        <label class="funnel-switch">
+          <input id="funnel-toggle" type="checkbox" role="switch" aria-label="Use Tailscale Funnel" aria-describedby="funnel-msg" disabled>
+          <span>Funnel</span>
+        </label>
+        <div id="funnel-msg" class="funnel-note" role="status" aria-live="polite"></div>
+      </div>`).join('');
 
   const $ = (id) => document.getElementById(id);
   const ask = $('ask');
@@ -311,6 +332,57 @@
       ? 'On. Unlocking now needs the password plus a rotating code — or one of your recovery codes.'
       : 'Optional second step: a rotating 6-digit code from your phone, on top of the password.';
   }
+
+  let funnelBusy = false;
+  let funnelEnabled = false;
+  function paintFunnel(enabled) {
+    funnelEnabled = enabled;
+    $('funnel-toggle').checked = enabled;
+    $('guac-link').href = enabled ? 'https://ocigen1.tail40b1.ts.net/' : '/workspace/';
+  }
+  async function funnelAction(action) {
+    if (funnelBusy) return;
+    funnelBusy = true;
+    $('funnel-toggle').disabled = true;
+    try {
+      let credentials = {};
+      if (action !== 'status') {
+        credentials = await prompt({ title: action === 'start' ? 'ENABLE PUBLIC FUNNEL' : 'DISABLE FUNNEL' });
+        if (!credentials) { paintFunnel(funnelEnabled); return; }
+        finish(null);
+        $('funnel-msg').textContent = action === 'start' ? 'Enabling Funnel…' : 'Disabling Funnel…';
+      }
+      const r = await fetch('/api/v1/funnel/' + action, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(credentials)
+      });
+      const d = await r.json().catch(() => null);
+      if (!r.ok || !d || typeof d.enabled !== 'boolean') throw new Error(d?.error || 'Session expired or controller unavailable.');
+      if (d.enabled && d.url !== 'https://ocigen1.tail40b1.ts.net/') throw new Error('Unexpected Funnel URL.');
+      paintFunnel(d.enabled);
+      $('funnel-msg').textContent = d.error || (d.enabled
+        ? 'Funnel on · public link, Guacamole login required. Auto-off 10 minutes after disconnect.'
+        : '');
+      return d;
+    } catch (error) {
+      paintFunnel(false);
+      $('funnel-msg').textContent = 'Using normal access. Funnel state unknown: ' + error.message;
+    } finally {
+      funnelBusy = false;
+      $('funnel-toggle').disabled = false;
+    }
+  }
+  $('funnel-toggle').addEventListener('change', () => funnelAction($('funnel-toggle').checked ? 'start' : 'stop'));
+  $('guac-link').addEventListener('click', async (event) => {
+    if (funnelBusy) { event.preventDefault(); return; }
+    if (!funnelEnabled) return;
+    event.preventDefault();
+    // Recheck the VM: its idle timer may have shut Funnel down since the last refresh.
+    const d = await funnelAction('status');
+    if (d) location.assign($('guac-link').href);
+  });
+  funnelAction('status');
+  setInterval(() => { if (!document.hidden && !ask.open) funnelAction('status'); }, 30000);
 
   // --- change password -------------------------------------------------------
   $('pw-btn').addEventListener('click', async () => {
