@@ -218,11 +218,23 @@
 <script>
   // Add a service here — one line, it shows up on the grid.
   const SERVICES = [
-    { name: 'Apache Guacamole', meta: 'Remote desktop session', href: '/workspace/', icon: 'guac.svg' }
+    { name: 'Apache Guacamole', meta: 'Remote desktop session', href: '/workspace/', icon: 'guac.svg' },
+    { name: 'OpenCode', meta: 'AI coding workspace · CyberStorm', icon: 'opencode.svg', pending: true }
   ];
 
   // Same-origin: the session cookie already authorises /workspace, so no token hand-off.
-  document.getElementById('grid').innerHTML = SERVICES.map((s) => `
+  document.getElementById('grid').innerHTML = SERVICES.map((s) => s.pending ? `
+      <div class="service">
+        <div class="card" aria-disabled="true" aria-describedby="opencode-status">
+          <span class="logo"><img src="${s.icon}" alt=""></span>
+          <span><b>${s.name}</b><small>${s.meta}</small></span>
+        </div>
+        <label class="funnel-switch">
+          <input type="checkbox" role="switch" aria-label="Use Tailscale for OpenCode" disabled>
+          <span>Tailscale</span>
+        </label>
+        <div id="opencode-status" class="funnel-note" role="status">Setup pending · CyberStorm access required</div>
+      </div>` : `
       <div class="service">
         <a class="card" id="guac-link" href="${s.href}" aria-describedby="funnel-msg">
           <span class="logo"><img src="${s.icon}" alt=""></span>
