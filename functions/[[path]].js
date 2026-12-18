@@ -19,6 +19,7 @@ const cfg = (env) => ({
   tg: env.TG_BOT_TOKEN || '',
   chat: env.TG_CHAT_ID || '',
   funnel: env.FUNNEL_CONTROL_SECRET || '',
+  opencode: env.OPENCODE_CONTROL_SECRET || '',
 });
 
 const toHex = (buf) =>
@@ -425,6 +426,59 @@ export async function onRequest(context) {
   const c = cfg(context.env);
   const url = new URL(request.url);
   const path = url.pathname;
+
+  // OpenCode needs its own origin: its SPA and API use root-relative paths.
+  if (url.hostname === 'code.sid0x.me') {
+    if (path === '/_entry') {
+      const token = url.searchParams.get('token') || '';
+      const expiry = Number(token.split('.')[0]);
+      if (expiry > Date.now() / 1000 + 65 || !(await tokenValid(token, c.key))) return coverIndex(context);
+      const exp = String(Math.floor(Date.now() / 1000) + DEFAULTS.ttl);
+      return new Response(null, { status: 303, headers: {
+        location: '/', 'referrer-policy': 'no-referrer', 'cache-control': 'no-store',
+        'set-cookie': `${c.cookie}=${exp}.${await hmac(exp, c.key)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${DEFAULTS.ttl}`,
+      }});
+    }
+    if (!(await authed(request, c))) return coverIndex(context);
+    const target = new URL(request.url);
+    target.hostname = 'code-origin.sid0x.me';
+    const upstream = new Request(target, request);
+    upstream.headers.delete('cookie');
+    upstream.headers.set('x-edge-shield', c.shield);
+    const response = await fetch(upstream, { redirect: 'manual' });
+    if (response.webSocket) return new Response(null, { status: 101, webSocket: response.webSocket });
+    const headers = new Headers(response.headers);
+    headers.set('cache-control', 'no-store');
+    return new Response(response.body, { status: response.status, headers });
+  }
+
+  if (path === '/opencode/' || path === '/opencode') {
+    if (!(await authed(request, c))) return coverIndex(context);
+    const exp = String(Math.floor(Date.now() / 1000) + 60);
+    return new Response(null, { status: 302, headers: {
+      location: `https://code.sid0x.me/_entry?token=${exp}.${await hmac(exp, c.key)}`,
+      'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+    }});
+  }
+
+  if (path.startsWith('/api/v1/opencode/')) {
+    if (!(await authed(request, c))) return coverIndex(context);
+    const action = path.slice('/api/v1/opencode/'.length);
+    if (request.method !== 'POST' || !['start', 'stop', 'status'].includes(action)) return json({ error: 'Unsupported action' }, 405);
+    if (request.headers.get('origin') !== url.origin || !request.headers.get('content-type')?.startsWith('application/json')) return json({ error: 'Same-origin JSON request required' }, 403);
+    if (!c.opencode) return json({ error: 'OpenCode controller not configured' }, 503);
+    try {
+      const response = await fetch(`https://code-origin.sid0x.me/_opencode-control/${action}`, {
+        method: 'POST', headers: { authorization: `Bearer ${c.opencode}`, 'x-edge-shield': c.shield,
+          'user-agent': request.headers.get('user-agent') || 'Mozilla/5.0' },
+        redirect: 'manual', signal: AbortSignal.timeout(25000),
+      });
+      if (!response.ok) throw new Error('Controller unavailable');
+      return json(await response.json());
+    } catch {
+      return json({ error: 'OpenCode controller unreachable' }, 503);
+    }
+  }
 
   if (path === '/api/v1/metrics' && request.method === 'POST') return gate(request, c);
 

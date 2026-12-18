@@ -216,36 +216,22 @@
 
 <script src="qrcode.min.js"></script>
 <script>
-  // Add a service here — one line, it shows up on the grid.
   const SERVICES = [
-    { name: 'Apache Guacamole', meta: 'Remote desktop session', href: '/workspace/', icon: 'guac.svg' },
-    { name: 'OpenCode', meta: 'AI coding workspace · CyberStorm', icon: 'opencode.svg', pending: true }
+    { id: 'guac', name: 'Apache Guacamole', meta: 'Remote desktop session', href: '/workspace/', icon: 'guac.svg', api: 'funnel', direct: 'https://ocigen1.tail40b1.ts.net/' },
+    { id: 'opencode', name: 'OpenCode', meta: 'AI coding workspace · CyberStorm', href: '/opencode/', icon: 'opencode.svg', api: 'opencode', direct: 'https://cyberstorm.tail40b1.ts.net:8443/' }
   ];
-
-  // Same-origin: the session cookie already authorises /workspace, so no token hand-off.
-  document.getElementById('grid').innerHTML = SERVICES.map((s) => s.pending ? `
-      <div class="service">
-        <div class="card" aria-disabled="true" aria-describedby="opencode-status">
-          <span class="logo"><img src="${s.icon}" alt=""></span>
-          <span><b>${s.name}</b><small>${s.meta}</small></span>
-        </div>
-        <label class="funnel-switch">
-          <input type="checkbox" role="switch" aria-label="Use Tailscale for OpenCode" disabled>
-          <span>Tailscale</span>
-        </label>
-        <div id="opencode-status" class="funnel-note" role="status">Setup pending · CyberStorm access required</div>
-      </div>` : `
-      <div class="service">
-        <a class="card" id="guac-link" href="${s.href}" aria-describedby="funnel-msg">
-          <span class="logo"><img src="${s.icon}" alt=""></span>
-          <span><b>${s.name}</b><small>${s.meta}</small></span>
-        </a>
-        <label class="funnel-switch">
-          <input id="funnel-toggle" type="checkbox" role="switch" aria-label="Use Tailscale Funnel" aria-describedby="funnel-msg" disabled>
-          <span>Tailscale</span>
-        </label>
-        <div id="funnel-msg" class="funnel-note" role="status" aria-live="polite"></div>
-      </div>`).join('');
+  document.getElementById('grid').innerHTML = SERVICES.map(s => `
+    <div class="service">
+      <a class="card" id="${s.id}-link" href="${s.href}" aria-describedby="${s.id}-msg">
+        <span class="logo"><img src="${s.icon}" alt=""></span>
+        <span><b>${s.name}</b><small>${s.meta}</small></span>
+      </a>
+      <label class="funnel-switch">
+        <input id="${s.id}-toggle" type="checkbox" role="switch" aria-label="Use Tailscale for ${s.name}" aria-describedby="${s.id}-msg" disabled>
+        <span>Tailscale</span>
+      </label>
+      <div id="${s.id}-msg" class="funnel-note" role="status" aria-live="polite"></div>
+    </div>`).join('');
 
   const $ = (id) => document.getElementById(id);
   const ask = $('ask');
@@ -345,52 +331,53 @@
       : 'Optional second step: a rotating 6-digit code from your phone, on top of the password.';
   }
 
-  let funnelBusy = false;
-  let funnelEnabled = false;
-  function paintFunnel(enabled) {
-    funnelEnabled = enabled;
-    $('funnel-toggle').checked = enabled;
-    $('guac-link').href = enabled ? 'https://ocigen1.tail40b1.ts.net/' : '/workspace/';
-  }
-  async function funnelAction(action) {
-    if (funnelBusy) return;
-    funnelBusy = true;
-    $('funnel-toggle').disabled = true;
-    try {
-      if (action !== 'status') {
-        $('funnel-msg').textContent = action === 'start' ? 'Enabling Funnel…' : 'Disabling Funnel…';
-      }
-      const r = await fetch('/api/v1/funnel/' + action, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: '{}'
-      });
-      const d = await r.json().catch(() => null);
-      if (!r.ok || !d || typeof d.enabled !== 'boolean') throw new Error(d?.error || 'Session expired or controller unavailable.');
-      if (d.enabled && d.url !== 'https://ocigen1.tail40b1.ts.net/') throw new Error('Unexpected Funnel URL.');
-      paintFunnel(d.enabled);
-      $('funnel-msg').textContent = d.error || (d.enabled
-        ? 'Funnel on · public link, Guacamole login required. Auto-off 10 minutes after disconnect.'
-        : '');
-      return d;
-    } catch (error) {
-      paintFunnel(false);
-      $('funnel-msg').textContent = 'Using normal access. Funnel state unknown: ' + error.message;
-    } finally {
-      funnelBusy = false;
-      $('funnel-toggle').disabled = false;
+  for (const service of SERVICES) {
+    let busy = false, enabled = false;
+    const toggle = $(service.id + '-toggle');
+    const link = $(service.id + '-link');
+    const message = $(service.id + '-msg');
+    function paintMode(on) {
+      enabled = on;
+      toggle.checked = on;
+      link.href = on ? service.direct : service.href;
     }
+    async function action(name) {
+      if (busy) return;
+      busy = true;
+      toggle.disabled = true;
+      try {
+        if (name !== 'status') message.textContent = name === 'start' ? 'Enabling Tailscale…' : 'Disabling Tailscale…';
+        const r = await fetch('/api/v1/' + service.api + '/' + name, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
+        });
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d || typeof d.enabled !== 'boolean') throw new Error(d?.error || 'Session expired or controller unavailable.');
+        if (d.enabled && d.url !== service.direct) throw new Error('Unexpected Tailscale URL.');
+        paintMode(d.enabled);
+        message.textContent = d.error || (d.enabled
+          ? (service.id === 'guac'
+            ? 'Tailscale on · public link, Guacamole login required. Auto-off 10 minutes after disconnect.'
+            : 'Tailscale on · public link, OpenCode login required. Switch off when finished.')
+          : (service.id === 'opencode' ? 'OpenCode login required · username: opencode' : ''));
+        return d;
+      } catch (error) {
+        paintMode(false);
+        message.textContent = 'Using normal access. Tailscale state unknown: ' + error.message;
+      } finally {
+        busy = false;
+        toggle.disabled = false;
+      }
+    }
+    toggle.addEventListener('change', () => action(toggle.checked ? 'start' : 'stop'));
+    link.addEventListener('click', async event => {
+      if (busy) { event.preventDefault(); return; }
+      if (!enabled) return;
+      event.preventDefault();
+      if (await action('status')) location.assign(link.href);
+    });
+    action('status');
+    setInterval(() => { if (!document.hidden && !ask.open) action('status'); }, 30000);
   }
-  $('funnel-toggle').addEventListener('change', () => funnelAction($('funnel-toggle').checked ? 'start' : 'stop'));
-  $('guac-link').addEventListener('click', async (event) => {
-    if (funnelBusy) { event.preventDefault(); return; }
-    if (!funnelEnabled) return;
-    event.preventDefault();
-    // Recheck the VM: its idle timer may have shut Funnel down since the last refresh.
-    const d = await funnelAction('status');
-    if (d) location.assign($('guac-link').href);
-  });
-  funnelAction('status');
-  setInterval(() => { if (!document.hidden && !ask.open) funnelAction('status'); }, 30000);
 
   // --- change password -------------------------------------------------------
   $('pw-btn').addEventListener('click', async () => {
