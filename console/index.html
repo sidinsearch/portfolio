@@ -358,7 +358,7 @@
           ? (service.id === 'guac'
             ? 'Tailscale on · public link, Guacamole login required. Auto-off 10 minutes after disconnect.'
             : 'Tailscale on · public link, OpenCode login required. Switch off when finished.')
-          : (service.id === 'opencode' ? 'OpenCode login required · username: opencode' : ''));
+          : (service.id === 'opencode' ? 'Starts on click · auto-off after 10 minutes idle · username: opencode' : ''));
         return d;
       } catch (error) {
         paintMode(false);
@@ -371,6 +371,11 @@
     toggle.addEventListener('change', () => action(toggle.checked ? 'start' : 'stop'));
     link.addEventListener('click', async event => {
       if (busy) { event.preventDefault(); return; }
+      if (service.id === 'opencode' && enabled) {
+        event.preventDefault();
+        if (await action('launch')) location.assign(link.href);
+        return;
+      }
       if (!enabled) return;
       event.preventDefault();
       if (await action('status')) location.assign(link.href);

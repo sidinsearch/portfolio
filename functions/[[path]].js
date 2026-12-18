@@ -454,6 +454,12 @@ export async function onRequest(context) {
 
   if (path === '/opencode/' || path === '/opencode') {
     if (!(await authed(request, c))) return coverIndex(context);
+    const ready = await fetch('https://code-origin.sid0x.me/_opencode-control/status', {
+      method: 'POST', headers: { authorization: `Bearer ${c.opencode}`, 'x-edge-shield': c.shield,
+        'x-opencode-action': 'launch', 'user-agent': request.headers.get('user-agent') || 'Mozilla/5.0' },
+      redirect: 'manual', signal: AbortSignal.timeout(25000),
+    });
+    if (!ready.ok) return json({ error: 'OpenCode could not start. Retry from the console.' }, 503);
     const exp = String(Math.floor(Date.now() / 1000) + 60);
     return new Response(null, { status: 302, headers: {
       location: `https://code.sid0x.me/_entry?token=${exp}.${await hmac(exp, c.key)}`,
@@ -464,16 +470,16 @@ export async function onRequest(context) {
   if (path.startsWith('/api/v1/opencode/')) {
     if (!(await authed(request, c))) return coverIndex(context);
     const action = path.slice('/api/v1/opencode/'.length);
-    if (request.method !== 'POST' || !['start', 'stop', 'status'].includes(action)) return json({ error: 'Unsupported action' }, 405);
+    if (request.method !== 'POST' || !['start', 'stop', 'status', 'launch'].includes(action)) return json({ error: 'Unsupported action' }, 405);
     if (request.headers.get('origin') !== url.origin || !request.headers.get('content-type')?.startsWith('application/json')) return json({ error: 'Same-origin JSON request required' }, 403);
     if (!c.opencode) return json({ error: 'OpenCode controller not configured' }, 503);
     try {
-      const response = await fetch(`https://code-origin.sid0x.me/_opencode-control/${action}`, {
+      const response = await fetch(`https://code-origin.sid0x.me/_opencode-control/${action === 'launch' ? 'status' : action}`, {
         method: 'POST', headers: { authorization: `Bearer ${c.opencode}`, 'x-edge-shield': c.shield,
-          'user-agent': request.headers.get('user-agent') || 'Mozilla/5.0' },
+          'x-opencode-action': action, 'user-agent': request.headers.get('user-agent') || 'Mozilla/5.0' },
         redirect: 'manual', signal: AbortSignal.timeout(25000),
       });
-      if (!response.ok) throw new Error('Controller unavailable');
+      if (!response.ok) return json(await response.json(), 503);
       return json(await response.json());
     } catch {
       return json({ error: 'OpenCode controller unreachable' }, 503);

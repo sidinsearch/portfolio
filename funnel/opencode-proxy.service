@@ -1,0 +1,11 @@
+[Unit]
+Description=OpenCode activity-aware web relay
+
+[Service]
+EnvironmentFile=/home/siddharth/.config/opencode/web.env
+ExecStart=/usr/bin/node /home/siddharth/.config/opencode/proxy.cjs
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
