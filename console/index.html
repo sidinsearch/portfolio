@@ -345,16 +345,12 @@
     funnelBusy = true;
     $('funnel-toggle').disabled = true;
     try {
-      let credentials = {};
       if (action !== 'status') {
-        credentials = await prompt({ title: action === 'start' ? 'ENABLE PUBLIC FUNNEL' : 'DISABLE FUNNEL' });
-        if (!credentials) { paintFunnel(funnelEnabled); return; }
-        finish(null);
         $('funnel-msg').textContent = action === 'start' ? 'Enabling Funnel…' : 'Disabling Funnel…';
       }
       const r = await fetch('/api/v1/funnel/' + action, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(credentials)
+        body: '{}'
       });
       const d = await r.json().catch(() => null);
       if (!r.ok || !d || typeof d.enabled !== 'boolean') throw new Error(d?.error || 'Session expired or controller unavailable.');

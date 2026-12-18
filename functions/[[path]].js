@@ -18,6 +18,7 @@ const cfg = (env) => ({
   gate: env.GATE_SECRET || '',
   tg: env.TG_BOT_TOKEN || '',
   chat: env.TG_CHAT_ID || '',
+  funnel: env.FUNNEL_CONTROL_SECRET || '',
 });
 
 const toHex = (buf) =>
@@ -371,7 +372,9 @@ async function passthrough(context, c) {
   target.pathname = url.pathname.replace(/^\/workspace/, '/guacamole') || '/guacamole';
   target.search = url.search;
 
-  const headers = new Headers(request.headers);
+  // Clone the incoming request so Cloudflare's Fetch runtime preserves WebSocket upgrades.
+  const upstreamRequest = new Request(target.toString(), request);
+  const headers = upstreamRequest.headers;
   const rest = (request.headers.get('cookie') || '')
     .split(';')
     .map((s) => s.trim())
@@ -386,13 +389,7 @@ async function passthrough(context, c) {
   const ip = request.headers.get('cf-connecting-ip');
   if (ip) headers.set('x-forwarded-for', ip);
 
-  const bodyless = request.method === 'GET' || request.method === 'HEAD';
-  const upstream = await fetch(target.toString(), {
-    method: request.method,
-    headers,
-    body: bodyless ? undefined : request.body,
-    redirect: 'manual',
-  });
+  const upstream = await fetch(upstreamRequest, { redirect: 'manual' });
 
   if (upstream.webSocket) {
     return new Response(null, { status: 101, webSocket: upstream.webSocket });
@@ -410,11 +407,11 @@ async function passthrough(context, c) {
 
   const type = out.get('content-type') || '';
   // ponytail: skip buffering for /tunnel — Guacamole streams real-time data there
-  if (type.includes('text/html') && !target.pathname.includes('/tunnel')) {
+  if ((type.includes('text/html') || type.includes('javascript')) && !target.pathname.includes('/tunnel')) {
     out.delete('content-encoding');
     out.delete('content-length');
-    const html = (await upstream.text()).replaceAll('/guacamole', '/workspace');
-    return new Response(html, { status: upstream.status, headers: out });
+    const text = (await upstream.text()).replaceAll('/guacamole', '/workspace');
+    return new Response(text, { status: upstream.status, headers: out });
   }
 
   if ([101, 204, 205, 304].includes(upstream.status)) {
@@ -436,6 +433,39 @@ export async function onRequest(context) {
   }
   if (path === '/console/' || path.startsWith('/console/')) {
     return (await authed(request, c)) ? context.next() : coverIndex(context);
+  }
+
+  if (path.startsWith('/api/v1/funnel/')) {
+    if (!(await authed(request, c))) return coverIndex(context);
+    const action = path.slice('/api/v1/funnel/'.length);
+    if (request.method !== 'POST' || !['start', 'stop', 'status'].includes(action)) {
+      return json({ error: 'Unsupported action' }, 405);
+    }
+    if (request.headers.get('origin') !== url.origin ||
+        !request.headers.get('content-type')?.startsWith('application/json')) {
+      return json({ error: 'Same-origin JSON request required' }, 403);
+    }
+    if (!c.funnel) return json({ error: 'Funnel controller is not configured' }, 503);
+    // The Funnel toggle uses the existing login; account-security actions still reauthenticate.
+    try {
+      const control = new URL(`/_funnel-control/${action}`, `https://${DEFAULTS.target}`);
+      const upstream = await fetch(control, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${c.funnel}`, 'x-edge-shield': c.shield,
+          'user-agent': request.headers.get('user-agent') || 'Mozilla/5.0',
+        },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(25000),
+      });
+      console.log('funnel-control upstream', upstream.status, upstream.headers.get('content-type'));
+      const data = await upstream.json();
+      if (!upstream.ok) return json({ error: 'VM controller unavailable; try Status before retrying' }, 503);
+      return json(data);
+    } catch (error) {
+      console.log('funnel-control failure', error.name, error.message);
+      return json({ error: 'VM controller unreachable; try Status before retrying' }, 503);
+    }
   }
 
   // Who am I: tells the console which fields a step-up dialog must show.
