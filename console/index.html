@@ -363,7 +363,7 @@
         return d;
       } catch (error) {
         paintMode(false);
-        message.textContent = error.message;
+        message.textContent = '';
       } finally {
         busy = false;
         toggle.disabled = false;
