@@ -1,5 +1,6 @@
 node_modules/
 dist/
+console/
 .wrangler/
 .dev.vars
 DEPLOY.local.md
