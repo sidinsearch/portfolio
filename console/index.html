@@ -218,7 +218,8 @@
 <script>
   const SERVICES = [
     { id: 'guac', name: 'Apache Guacamole', meta: 'Remote desktop session', href: '/workspace/', icon: 'guac.svg', api: 'funnel', direct: 'https://ocigen1.tail40b1.ts.net/' },
-    { id: 'opencode', name: 'OpenCode', meta: 'AI coding workspace · CyberStorm', href: '/opencode/', icon: 'opencode.svg', api: 'opencode', direct: 'https://cyberstorm.tail40b1.ts.net:8443/' }
+    { id: 'opencode', name: 'OpenCode', meta: 'AI Coding Workspace', href: '/opencode/', icon: 'opencode.svg', api: 'opencode', direct: 'https://cyberstorm.tail40b1.ts.net:8443/' },
+    { id: 'hermes', name: 'Hermes', meta: 'AI Agent Dashboard', href: '/hermes/', icon: 'hermes.ico', api: 'hermes', direct: 'https://oci-linux.tail40b1.ts.net:8443/' }
   ];
   document.getElementById('grid').innerHTML = SERVICES.map(s => `
     <div class="service">
@@ -357,12 +358,12 @@
         message.textContent = d.error || (d.enabled
           ? (service.id === 'guac'
             ? 'Tailscale on · public link, Guacamole login required. Auto-off 10 minutes after disconnect.'
-            : 'Tailscale on · public link, OpenCode login required. Switch off when finished.')
-          : (service.id === 'opencode' ? 'Starts on click · auto-off after 10 minutes idle · username: opencode' : ''));
+            : `Tailscale on · public link, ${service.name} login required. Switch off when finished.`)
+          : '');
         return d;
       } catch (error) {
         paintMode(false);
-        message.textContent = 'Using normal access. Tailscale state unknown: ' + error.message;
+        message.textContent = error.message;
       } finally {
         busy = false;
         toggle.disabled = false;
@@ -371,7 +372,7 @@
     toggle.addEventListener('change', () => action(toggle.checked ? 'start' : 'stop'));
     link.addEventListener('click', async event => {
       if (busy) { event.preventDefault(); return; }
-      if (service.id === 'opencode' && enabled) {
+      if (['opencode', 'hermes'].includes(service.id) && enabled) {
         event.preventDefault();
         if (await action('launch')) location.assign(link.href);
         return;
